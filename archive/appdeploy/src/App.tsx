@@ -1,0 +1,2067 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, auth, invitesClient, ws } from '@appdeploy/client';
+import type { AuthUser } from '@appdeploy/client';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  BookOpen,
+  Camera,
+  Check,
+  ChevronRight,
+  Copy,
+  Crown,
+  DoorOpen,
+  Heart,
+  HelpCircle,
+  Link2,
+  LogIn,
+  MessageCircle,
+  Music,
+  Plus,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Users,
+  Vote,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { LockKeyhole } from 'lucide-react';
+import Grimoire from './Grimoire';
+
+type Room = { id: string; title: string; ownerId: string; createdAt: number; memberCount?: number; interactionCount?: number };
+type Post = {
+  id: string;
+  roomId: string;
+  userId: string;
+  name: string;
+  kind: string;
+  prompt: string;
+  answer: string;
+  targetId?: string;
+  createdAt: number;
+};
+type MuseumMemory = { id: string; roomId: string; userId: string; name: string; kind: string; title: string; text: string; sourcePostId?: string; photoPath?: string; createdAt: number };
+type Member = { userId: string; name: string; joinedAt: number };
+type PostReaction = { id: string; postId: string; userId: string; name: string; emoji: string; createdAt: number };
+type PostComment = { id: string; postId: string; userId: string; name: string; text: string; createdAt: number };
+type RoomData = { room: Room; members: Member[]; posts: Post[]; reactions: PostReaction[]; comments: PostComment[] };
+type SecretMission = { id: string; roomId: string; userId: string; text: string; completed: boolean; assignedAt: number; completedAt?: number };
+type SecretRole = { id: string; roomId: string; userId: string; title: string; text: string; completed: boolean; assignedAt: number; completedAt?: number };
+type GroupVote = { round: { id: string; roomId: string; prompt: string; status: 'open' | 'revealed'; createdAt: number } | null; voteCount: number; predictionCount: number; totalMembers: number; participantIds: string[]; isParticipant: boolean; myVoteTargetId: string | null; myPredictionTargetId: string | null; correctPredictionCount: number; results: { userId: string; name: string; count: number; predictedCount: number; correctPredictors: string[] }[] };
+
+type WhisperMessage = { id: string; kind: 'compliment' | 'confession' | 'question'; text: string; createdAt: number; isMine: boolean; guessCount: number; totalGuessers: number; myGuessTargetId: string | null; authorRevealed: boolean; authorName: string | null; results: { userId: string; name: string; count: number }[] };
+type DuoChallenge = { round: { id: string; createdAt: number } | null; assignment: { id: string; roundId: string; partnerId: string | null; partnerName: string; missionText: string; completed: boolean } | null; partnerCompleted: boolean; roundComplete: boolean; completedCount: number; totalMembers: number };
+const groupVotePrompts = [
+  'Qui serait le plus susceptible de disparaître pendant 3 jours sans donner de nouvelles ?',
+  'Qui garderait un secret même sous une pression énorme ?',
+  'Qui pourrait tout quitter pour partir vivre à l’étranger ?',
+  'Qui tomberait amoureux·se le plus vite dans une situation improbable ?',
+  'Qui serait le meilleur pour improviser un plan complètement fou ?',
+  'Qui cache probablement le plus de choses derrière son calme ?',
+  'Qui serait capable de devenir célèbre sans le vouloir ?',
+  'Qui ferait le premier pas dans une situation romantique ?',
+  'Qui donnerait le meilleur conseil, même à 3 heures du matin ?',
+  'Qui pourrait faire rire tout le monde dans le pire moment ?'
+];
+
+const decks: Record<string, string[]> = {
+  question: [
+    'Quelle petite chose peut instantanément te mettre de bonne humeur ?',
+    'De quoi es-tu secrètement très fier ou fière ?',
+    'Quel souvenir aimerais-tu revivre une seule fois ?',
+    'Qu’est-ce que les gens comprennent rarement à ton sujet ?',
+    'Quelle qualité apprécies-tu le plus chez un ami ?',
+    'Quelle est la chose la plus spontanée que tu aies faite ?',
+    'À quel moment te sens-tu vraiment toi-même ?',
+    'Quel rêve as-tu un peu peur de dire à voix haute ?',
+  ],
+  dilemma: [
+    'Tu peux connaître la vérité sur une personne ici, mais elle saura que tu as demandé. Tu le fais ?',
+    'Un mois sans téléphone ou un mois sans voir tes amis : tu choisis quoi ?',
+    'Tu préfères entendre ce que les gens pensent vraiment de toi ou ne jamais le savoir ?',
+    'Tu peux revivre un seul jour de ta vie ou découvrir une journée de ton futur. Tu choisis quoi ?',
+    'Dire toujours la vérité ou ne plus jamais pouvoir expliquer tes choix ?',
+  ],
+  vote: [
+    'Qui serait capable de partir en voyage sur un coup de tête ?',
+    'Qui garderait le mieux un secret ?',
+    'Qui survivrait le plus longtemps sur une île déserte ?',
+    'Qui pourrait devenir célèbre sans le vouloir ?',
+    'Qui est le plus susceptible de rire au pire moment ?',
+  ],
+  photo: [
+    'Photographie un objet qui raconte une anecdote sur toi.',
+    'Prends une photo qui représente ton humeur actuelle.',
+    'Montre en photo un endroit où tu te sens bien.',
+    'Fais une photo avec la couleur qui te représente le mieux.',
+  ],
+};
+
+const deepDecks: Record<string, string[]> = {
+ question:['Quelle blessure caches-tu derrière une qualité que les autres admirent ?','Quand as-tu eu besoin d’aide sans oser la demander ?','Quelle version de toi essaies-tu de laisser derrière toi ?','Quel compliment aimerais-tu recevoir et que tu n’entends jamais ?','De quoi as-tu peur qu’on se rende compte à ton sujet ?','Quand t’es-tu senti·e vraiment choisi·e ?','Quel pardon n’as-tu jamais réussi à demander ou à donner ?','Qu’est-ce qui te manque, même si tu prétends que non ?','Quelle personne a changé ta vision du monde sans le savoir ?','Que dirais-tu à ton toi de 15 ans ?','Qu’aimerais-tu que tes amis remarquent sans avoir à le demander ?','Quel rôle joues-tu dans un groupe et est-ce celui que tu veux ?'],
+ dilemma:['Réparer une relation par une vérité douloureuse ou garder la paix avec un mensonge ?','Être aimé·e pour une version fausse de toi ou moins aimé·e mais compris·e ?','Une dernière soirée avec une personne perdue ou une première soirée avec ton futur toi ?','Lire un message jamais envoyé par quelqu’un ici ou écrire le tien sans le reprendre ?','Savoir exactement quand une relation prendra fin ou ne jamais connaître sa fin ?','Effacer un regret et le souvenir de la personne qui t’a appris quelque chose ?','Une excuse sincère dix ans trop tard ou aucune excuse mais une vraie réparation ?','Qui mérite une seconde chance : quelqu’un qui t’a blessé·e ou toi-même ?','Dire ce que tu ressens à la personne concernée ce soir ou garder ça pour toi ?','Être confronté·e à tes angles morts ou continuer à ne pas les voir ?'],
+ vote:['Qui donne l’impression d’aller bien même quand ça ne va pas ?','Qui ferait un grand changement de vie sans prévenir ?','Avec qui pourrais-tu parler jusqu’au lever du soleil ?','Qui semble avoir une histoire que tu aimerais connaître ?','Qui sait écouter sans essayer de réparer ?','Qui a un talent que personne ne soupçonne ?','Qui est difficile à cerner, dans le bon sens ?','Qui t’a inspiré·e sans le savoir ?'],
+ photo:['Photographie un objet gardé uniquement pour sa valeur sentimentale.','Montre une image d’un chapitre de vie que tu as refermé.','Photographie un détail qui te fait te sentir en sécurité.','Faites un portrait de groupe qui représente votre amitié sans poser normalement.','Photographie quelque chose que tu aimerais retrouver dans cinq ans.']
+};
+const spicyDecks: Record<string, string[]> = {
+ question:['Quel green flag te fait craquer ?','Quel détail physique ou attitude te fait craquer immédiatement ?','As-tu déjà eu un crush sur quelqu’un malgré le fait que c’était une mauvaise idée ?','Quel message as-tu écrit, relu dix fois puis jamais envoyé ?','Quel fantasme romantique précis mais pas forcément réaliste ?','Tu craques pour une voix, un regard, un humour ou une attention ?','Quelle est ta plus grande faiblesse quand tu flirtes ?','Quel type de personne te plaît même si ce n’est pas ton meilleur choix ?','Quel geste romantique te ferait perdre tous tes moyens ?','Quel red flag reconnais-tu chez toi ?','As-tu déjà envoyé un message juste pour provoquer une réaction ?','Tension qui dure des semaines ou aveu direct ?'],
+ dilemma:['Montrer ton dernier DM à tes amis ou raconter ton dernier crush caché ?','Flirt pendant 30 secondes ou avoue une attirance passée ?','Premier baiser spontané ou déclaration préparée ?','Ghosting sans explication ou vérité brutalement honnête ?','Pose une question flirt à quelqu’un ici (passer est permis).','Connaître les intentions de ton crush ou garder le mystère ?','Date parfait sans étincelle ou étincelle incroyable et date chaotique ?','Révéler ton type ou le dernier compliment qui t’a fait rougir ?','Être embrassé·e en premier ou faire le premier pas ?','Accepter une question spicy de quelqu’un ici (passer est permis) ?'],
+ vote:['Qui séduit sans s’en rendre compte ?','Qui serait le meilleur flirt par messages ?','Qui a le plus de secrets romantiques ?','Avec qui ferait-on le meilleur date improvisé ?','Qui rougit le plus facilement quand on le complimente ?','Qui pourrait avoir un crush secret dans cette pièce ?','Qui ferait le premier pas ?','Qui a l’énergie d’un personnage de comédie romantique ?'],
+ photo:['Selfie avec ton expression quand tu reçois un message de ton crush.','Photographie un détail qui représente ton style de date idéal.','Portrait façon affiche de film romantique, solo ou avec volontaires.','Reconstitue en photo une scène de flirt gênante imaginable.']
+};
+const specialCards = [
+  { label: 'TOUR DE TABLE', kind: 'question', text: 'Chacun raconte une petite victoire récente. Le groupe choisit ensuite la plus inattendue.' },
+  { label: 'MIROIR', kind: 'vote', text: 'Choisissez la personne qui vous a le plus surpris positivement ce soir. Expliquez pourquoi.' },
+  { label: 'À DEUX VOIX', kind: 'dilemma', text: 'Deux personnes volontaires défendent chacune un choix opposé pendant 30 secondes.' },
+  { label: 'MISSION SECRÈTE', kind: 'photo', text: 'Prenez une photo de groupe où chacun reproduit la même expression sans vous concerter.' },
+  { label: 'LE LIEN INVISIBLE', kind: 'question', text: 'Trouvez deux personnes qui ont un point commun improbable. Elles racontent leur découverte.' },
+  { label: 'LE JURY', kind: 'vote', text: 'Votez pour la personne qui mérite le prix de la meilleure anecdote de la soirée.' },
+  { label: 'CHANGEMENT DE RÔLE', kind: 'dilemma', text: 'Choisissez deux volontaires : chacun devine ce que l’autre répondrait à une question du groupe.' },
+  { label: 'PHOTO PREUVE', kind: 'photo', text: 'Immortalisez un détail de la pièce que personne n’avait encore remarqué.' },
+];
+
+const milestoneRewards = [
+  { at: 3, title: 'Le premier toast', subtitle: 'Une mini-célébration', card: { label: 'LE PREMIER TOAST', kind: 'question', text: 'Chacun lève son verre (ou sa boisson) et dit en une phrase ce qu’il apprécie dans ce groupe.' } },
+  { at: 6, title: 'Le pacte du cercle', subtitle: 'Une mission à plusieurs', card: { label: 'LE PACTE DU CERCLE', kind: 'dilemma', text: 'Ensemble, choisissez une chose que vous aimeriez absolument faire avant votre prochaine soirée. Tout le monde doit proposer une idée.' } },
+  { at: 12, title: 'La capsule temporelle', subtitle: 'Un souvenir à fabriquer', card: { label: 'LA CAPSULE TEMPORELLE', kind: 'photo', text: 'Prenez une photo qui résume votre groupe aujourd’hui. Ajoutez une légende à relire dans un an.' } },
+];
+
+const categories = [
+  { id: 'question', label: 'Question', icon: MessageCircle },
+  { id: 'dilemma', label: 'Dilemme', icon: HelpCircle },
+  { id: 'vote', label: 'Qui est le plus…', icon: Vote },
+  { id: 'photo', label: 'Défi photo', icon: Camera },
+];
+
+const progressionStages = [
+  { id: 'votes', at: 2, title: 'Le cercle des sous-entendus', name: 'Les votes secrets', icon: '◉', description: 'Ouvrez un scrutin privé, puis découvrez ensemble ce que le groupe pense.', tutorial: 'Une question apparaît. Chaque personne choisit en secret, puis prédit le résultat. Rien ne se révèle avant que tout le monde ait voté et prédit.', anchor: 'feature-votes' },
+  { id: 'whispers', at: 3, title: 'La boîte à murmures', name: 'Les messages anonymes', icon: '✉', description: 'Déposez un compliment, une confession ou une question sans signer.', tutorial: 'Écris un message anonyme. Les autres tentent de deviner qui l’a envoyé ; ton identité reste cachée jusqu’à la fin des suppositions.', anchor: 'feature-whispers' },
+  { id: 'museum', at: 3, title: 'Les traces du passage', name: 'Le musée des souvenirs', icon: '✧', description: 'Gardez les réponses, photos et petites phrases que vous ne voulez pas perdre.', tutorial: 'Dans le carnet, appuie sur « Garder ce moment » pour conserver une publication, ou écris une note. Le musée est partagé avec tout le salon.', anchor: 'feature-museum' },
+  { id: 'bonds', at: 4, title: 'Les mots qui restent', name: 'Le grimoire des liens', icon: '♡', description: 'Offrez à quelqu’un une qualité remarquée, un souvenir ou un merci.', tutorial: 'Choisis une personne, un type de page et écris quelques mots sincères. Les pages sont visibles par tout le cercle et dessinent peu à peu une constellation.', anchor: 'feature-grimoire' },
+  { id: 'duos', at: 5, title: 'Le hasard vous rapproche', name: 'Les missions secrètes & les duos', icon: '♧', description: 'Découvre ton rôle personnel ou laisse le hasard former un binôme.', tutorial: 'Les missions et rôles sont privés. Dans les duos, chaque partenaire reçoit la même mission et doit valider sa propre partie.', anchor: 'feature-duos' },
+  { id: 'letters', at: 6, title: 'Une enveloppe scellée', name: 'Les lettres sans signature', icon: '✉', description: 'Écris à une personne du salon sans que ton nom lui soit révélé.', tutorial: 'Choisis un destinataire et écris jusqu’à 500 caractères. Seuls toi et la personne qui reçoit la lettre peuvent la lire ; ton identité reste secrète.', anchor: 'feature-letters' },
+];
+
+function shuffleForGroup<T>(items: T[], groupId: string, salt: string): T[] {
+  const result = [...items];
+  let seed = 0;
+  const source = groupId + ':' + salt;
+  for (let i = 0; i < source.length; i += 1) {
+    seed = (seed * 31 + source.charCodeAt(i)) >>> 0;
+  }
+  for (let i = result.length - 1; i > 0; i -= 1) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const j = seed % (i + 1);
+    const temporary = result[i];
+    result[i] = result[j];
+    result[j] = temporary;
+  }
+  return result;
+}
+
+function App() {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [pseudo, setPseudo] = useState('');
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [activeRoomId, setActiveRoomId] = useState('');
+  const [roomData, setRoomData] = useState<RoomData | null>(null);
+  const [roomTitle, setRoomTitle] = useState('');
+  const [joinCode, setJoinCode] = useState('');
+  const [pendingInvite, setPendingInvite] = useState('');
+  const [inviteStatus, setInviteStatus] = useState('');
+  const [inviteUrl, setInviteUrl] = useState('');
+  const [kind, setKind] = useState('question');
+  const [intensity, setIntensity] = useState('mix');
+  const [deckIndex, setDeckIndex] = useState(0);
+  const [answer, setAnswer] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [copiedPostId, setCopiedPostId] = useState('');
+  const [showInvite, setShowInvite] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [showJoin, setShowJoin] = useState(false);
+  const [homeMood, setHomeMood] = useState('question');
+  const [revealPrompt, setRevealPrompt] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [profileBio, setProfileBio] = useState(localStorage.getItem('en-bio') || '');
+  const [profileColor, setProfileColor] = useState(localStorage.getItem('en-color') || 'lime');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  const [selectedVote, setSelectedVote] = useState('');
+  const [nextSpeaker, setNextSpeaker] = useState('');
+  const [nextSpeakerId, setNextSpeakerId] = useState('');
+  const [lastSpeaker, setLastSpeaker] = useState('');
+  const [eventMode, setEventMode] = useState(false);
+  const [eventTitle, setEventTitle] = useState('La soirée des révélations');
+  const [showRecap, setShowRecap] = useState(false);
+  const [museum, setMuseum] = useState<MuseumMemory[]>([]);
+  const [showMuseum, setShowMuseum] = useState(false);
+  const [museumNote, setMuseumNote] = useState('');
+  const [museumBusy, setMuseumBusy] = useState(false);
+  const [reactionBusyPostId, setReactionBusyPostId] = useState('');
+  const [commentOpenPostId, setCommentOpenPostId] = useState('');
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [commentBusyPostId, setCommentBusyPostId] = useState('');
+  const [commentDeleteBusyId, setCommentDeleteBusyId] = useState('');
+  const [feedFilter, setFeedFilter] = useState('all');
+  const [feedAuthorFilter, setFeedAuthorFilter] = useState('all');
+  const [feedSearch, setFeedSearch] = useState('');
+  const [feedOrder, setFeedOrder] = useState('newest');
+  const [secretReveal, setSecretReveal] = useState(false);
+  const [specialCard, setSpecialCard] = useState<(typeof specialCards)[number] | null>(null);
+  const [specialCardIndex, setSpecialCardIndex] = useState(0);
+  const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('en-sound') !== 'off');
+  const [ambienceVolume, setAmbienceVolume] = useState(() => Number(localStorage.getItem('en-volume') || '34'));
+  const [effectVolume, setEffectVolume] = useState(() => Number(localStorage.getItem('en-effects') || '72'));
+  const [showGuide, setShowGuide] = useState(false);
+  const [showActivity, setShowActivity] = useState(false);
+  const [showProgress, setShowProgress] = useState(false);
+  const [activeIslandPage, setActiveIslandPage] = useState<'map' | 'play' | 'secrets' | 'links' | 'memories'>('map');
+  const [tutorialFeature, setTutorialFeature] = useState<string | null>(null);
+  const [tutorialSeen, setTutorialSeen] = useState<string[]>([]);
+  const [tutorialRoomKey, setTutorialRoomKey] = useState('');
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [secretMission, setSecretMission] = useState<SecretMission | null>(null);
+  const [missionBusy, setMissionBusy] = useState(false);
+  const [secretRole, setSecretRole] = useState<SecretRole | null>(null);
+  const [roleBusy, setRoleBusy] = useState(false);
+  const [groupVote, setGroupVote] = useState<GroupVote | null>(null);
+  const [groupVoteBusy, setGroupVoteBusy] = useState(false);
+  const groupVoteActionRef = useRef(false);
+  const answerSubmitRef = useRef(false);
+  const [groupVotePromptIndex, setGroupVotePromptIndex] = useState(0);
+  const [whispers, setWhispers] = useState<WhisperMessage[]>([]);
+  const [whisperText, setWhisperText] = useState('');
+  const [whisperKind, setWhisperKind] = useState<'compliment' | 'confession' | 'question'>('compliment');
+  const [whisperBusy, setWhisperBusy] = useState(false);
+  const [hiddenWhispers, setHiddenWhispers] = useState<string[]>([]);
+  const [duoChallenge, setDuoChallenge] = useState<DuoChallenge | null>(null);
+  const [duoBusy, setDuoBusy] = useState(false);
+  const [eventStep, setEventStep] = useState(0);
+  const eventCards = [
+    { label: 'Échauffement', kind: 'question', text: 'Quelle première impression avais-tu sur quelqu’un ici ?' },
+    { label: 'Confession', kind: 'dilemma', text: 'Quel petit secret inoffensif personne ici ne connaît ?' },
+    { label: 'La grande révélation', kind: 'vote', text: 'Qui t’a le plus surpris depuis que tu le connais ?' },
+    { label: 'Souvenir', kind: 'photo', text: 'Immortalisez un moment ou un objet de cette soirée.' }
+  ];
+  const groupCategories = roomData
+    ? shuffleForGroup(categories, roomData.room.id, 'categories')
+    : categories;
+  const currentDeck = roomData
+    ? shuffleForGroup([...decks[kind], ...(intensity === 'mix' ? deepDecks[kind] : intensity === 'deep' ? deepDecks[kind] : spicyDecks[kind])], roomData.room.id, kind + intensity)
+    : decks[kind];
+  const currentPrompt = eventMode ? eventCards[eventStep].text : specialCard ? specialCard.text : currentDeck[deckIndex % currentDeck.length];
+  const latestVotePost = roomData?.posts.filter(post => post.kind === 'vote').slice(-1)[0] || null;
+  const voteTallies = latestVotePost
+    ? (roomData?.posts || []).filter(post => post.kind === 'vote' && post.prompt === latestVotePost.prompt).reduce((counts, post) => {
+        const key = post.targetId ? 'member:' + post.targetId : 'answer:' + post.answer.trim();
+        if (post.answer.trim()) counts[key] = (counts[key] || 0) + 1;
+        return counts;
+      }, {} as Record<string, number>)
+    : {};
+  const highestVoteCount = Math.max(1, ...Object.values(voteTallies));
+  const answeredCount = roomData?.posts.length || 0;
+  const islandGrowthLevel = Math.min(6, Math.floor(answeredCount / 4));
+  const islandGrowthNames = ['Île en éveil', 'Premières pousses', 'Jardin vivant', 'Village habité', 'Terre lumineuse', 'Archipel fleuri', 'Sanctuaire du cercle'];
+  const personalMoments = roomData?.posts.filter(post => post.userId === user?.userId).length || 0;
+  const unlockedFeatures = progressionStages.filter(stage => personalMoments >= stage.at).map(stage => stage.id);
+  const currentTutorial = progressionStages.find(stage => stage.id === tutorialFeature) || null;
+  const nextDiscovery = progressionStages.find(stage => personalMoments < stage.at);
+  const postKinds = roomData?.posts.reduce((counts, post) => {
+    counts[post.kind] = (counts[post.kind] || 0) + 1;
+    return counts;
+  }, {} as Record<string, number>) || {};
+  const moodText = (roomData?.posts || []).map(post => post.prompt + ' ' + post.answer).join(' ').toLowerCase();
+  const vulnerableSignals = ['peur', 'secret', 'blessure', 'souvenir', 'manque', 'pardon', 'ressens', 'confiance', 'regret'].filter(word => moodText.includes(word)).length;
+  const playfulSignals = ['rire', 'photo', 'voyage', 'spontané', 'surpris', 'fou', 'célèbre', 'crush', 'flirt'].filter(word => moodText.includes(word)).length;
+  const moodProfile = answeredCount < 2
+    ? { name: 'La soirée s’échauffe', note: 'Le groupe prend ses marques. On commence sans brusquer.', accent: 'warm', ideas: [{ label: 'Briser la glace', kind: 'question', text: 'Quelle serait votre activité parfaite si vous aviez toute une journée ensemble ?' }, { label: 'Premier pari', kind: 'dilemma', text: 'Vous partez demain tous ensemble : qui organise, qui improvise et qui oublie sa valise ?' }] }
+    : vulnerableSignals > playfulSignals && vulnerableSignals >= 2
+      ? { name: 'Les langues se délient', note: 'Vos échanges deviennent plus personnels. Prenez le temps, sans pression.', accent: 'deep', ideas: [{ label: 'Le moment vrai', kind: 'question', text: 'Quelle chose aimerais-tu que les personnes ici comprennent mieux chez toi ?' }, { label: 'Le cercle de confiance', kind: 'vote', text: 'Qui ici sait écouter sans juger ? Chacun peut expliquer son choix ou passer.' }] }
+      : (postKinds.vote || 0) + (postKinds.photo || 0) >= Math.max(2, (postKinds.question || 0) + (postKinds.dilemma || 0))
+        ? { name: 'Ça devient joueur', note: 'Les votes et les défis prennent le dessus. Le groupe est prêt à bouger.', accent: 'play', ideas: [{ label: 'Défi collectif', kind: 'photo', text: 'Faites une photo de groupe qui ressemble à la pochette d’un album improbable.' }, { label: 'Le grand classement', kind: 'vote', text: 'Qui serait le meilleur pour improviser un plan complètement absurde ?' }] }
+        : answeredCount >= 6
+          ? { name: 'Le groupe a trouvé son rythme', note: 'Vous avez déjà partagé quelques moments. Place à une mission commune.', accent: 'play', ideas: [{ label: 'Mission secrète', kind: 'dilemma', text: 'Inventez ensemble une règle absurde qui devra être respectée pendant les dix prochaines minutes.' }, { label: 'Souvenir en équipe', kind: 'photo', text: 'Recréez en photo le meilleur moment de votre soirée jusqu’ici.' }] }
+          : { name: 'Une belle complicité se dessine', note: 'Les échanges sont variés. Alternez entre légèreté et découverte.', accent: 'mix', ideas: [{ label: 'Changer de perspective', kind: 'dilemma', text: 'Vous échangez vos rôles pendant une heure : quelle tâche chacun confierait-il à l’autre ?' }, { label: 'Le détail qui compte', kind: 'question', text: 'Quel petit geste d’un ami peut changer toute ta journée ?' }] };
+  const progressValue = roomData ? Math.min(100, Math.round(answeredCount / Math.max(1, roomData.members.length * 3) * 100)) : 0;
+  const nextMilestone = answeredCount < 3 ? 3 : answeredCount < 6 ? 6 : answeredCount < 12 ? 12 : 12;
+  const connectionRef = useRef<ReturnType<typeof ws.connect> | null>(null);
+  const activeRoomRef = useRef('');
+  const loadRoomRef = useRef<(id: string) => Promise<void>>(async () => {});
+  const loadRoomRequestRef = useRef(0);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const masterGainRef = useRef<GainNode | null>(null);
+  const ambienceGainRef = useRef<GainNode | null>(null);
+  const effectsGainRef = useRef<GainNode | null>(null);
+  const ambienceNodesRef = useRef<OscillatorNode[]>([]);
+  const ambienceTimerRef = useRef<number | null>(null);
+  const lastSoundAtRef = useRef(0);
+
+  function ensureAudio() {
+    const AudioContextClass = window.AudioContext;
+    if (!AudioContextClass) return null;
+    const context = audioContextRef.current || new AudioContextClass();
+    audioContextRef.current = context;
+    if (!masterGainRef.current) {
+      const master = context.createGain();
+      master.gain.value = soundEnabled ? 1 : 0;
+      master.connect(context.destination);
+      masterGainRef.current = master;
+    }
+    if (context.state === 'suspended') void context.resume();
+    return context;
+  }
+
+  function startAmbience() {
+    try {
+      const context = ensureAudio();
+      if (!context || ambienceNodesRef.current.length) return;
+
+      // Composition originale « Clairière nocturne » : nappes lentes,
+      // accords qui évoluent et quelques notes cristallines très discrètes.
+      const bus = context.createGain();
+      bus.gain.setValueAtTime(0.0001, context.currentTime);
+      bus.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.24 * ambienceVolume / 100), context.currentTime + 2.8);
+      bus.connect(masterGainRef.current || context.destination);
+      ambienceGainRef.current = bus;
+
+      const filter = context.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1250;
+      filter.Q.value = 0.45;
+
+      const dry = context.createGain();
+      dry.gain.value = 0.76;
+      dry.connect(bus);
+      filter.connect(dry);
+
+      const convolver = context.createConvolver();
+      const impulseLength = Math.floor(context.sampleRate * 2.7);
+      const impulse = context.createBuffer(2, impulseLength, context.sampleRate);
+      for (let channel = 0; channel < 2; channel += 1) {
+        const samples = impulse.getChannelData(channel);
+        for (let i = 0; i < impulseLength; i += 1) {
+          samples[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / impulseLength, 3.2);
+        }
+      }
+      convolver.buffer = impulse;
+      const wet = context.createGain();
+      wet.gain.value = 0.24;
+      filter.connect(convolver);
+      convolver.connect(wet);
+      wet.connect(bus);
+
+      const chords = [
+        [146.83, 174.61, 220, 329.63],
+        [116.54, 146.83, 174.61, 220],
+        [174.61, 220, 261.63, 392],
+        [130.81, 196, 261.63, 293.66],
+      ];
+      const voices = chords[0];
+      const voiceLevels = [0.24, 0.18, 0.12, 0.045];
+
+      voices.forEach((frequency, index) => {
+        const oscillator = context.createOscillator();
+        const tone = context.createGain();
+        oscillator.type = 'sine';
+        oscillator.frequency.value = frequency;
+        oscillator.detune.value = index % 2 === 0 ? -3 : 3;
+        tone.gain.value = voiceLevels[index];
+        oscillator.connect(tone);
+        tone.connect(filter);
+        oscillator.start();
+        ambienceNodesRef.current.push(oscillator);
+      });
+
+      const chimeNotes = [523.25, 659.25, 587.33, 440];
+      let progressionIndex = 0;
+      const playChime = (frequency: number) => {
+        const start = context.currentTime + 0.35;
+        const chime = context.createOscillator();
+        const envelope = context.createGain();
+        chime.type = 'sine';
+        chime.frequency.setValueAtTime(frequency, start);
+        envelope.gain.setValueAtTime(0.0001, start);
+        envelope.gain.exponentialRampToValueAtTime(0.045, start + 1.1);
+        envelope.gain.exponentialRampToValueAtTime(0.0001, start + 6.8);
+        chime.connect(envelope);
+        envelope.connect(filter);
+        chime.start(start);
+        chime.stop(start + 7);
+      };
+
+      playChime(chimeNotes[0]);
+      ambienceTimerRef.current = window.setInterval(() => {
+        progressionIndex = (progressionIndex + 1) % chords.length;
+        const nextChord = chords[progressionIndex];
+        const now = context.currentTime;
+        ambienceNodesRef.current.forEach((oscillator, index) => {
+          oscillator.frequency.setTargetAtTime(nextChord[index], now, 2.6);
+        });
+        playChime(chimeNotes[progressionIndex]);
+      }, 9800);
+    } catch {
+      // L'ambiance reste facultative selon les capacités du navigateur.
+    }
+  }
+
+  function playSound(kind: 'tap' | 'reveal' | 'success' | 'unlock') {
+    try {
+      const context = ensureAudio();
+      if (!context) return;
+      startAmbience();
+      lastSoundAtRef.current = Date.now();
+
+      if (!effectsGainRef.current) {
+        const effects = context.createGain();
+        effects.gain.value = effectVolume / 100;
+        effects.connect(masterGainRef.current || context.destination);
+        effectsGainRef.current = effects;
+      }
+      const notes = kind === 'unlock' ? [523.25, 659.25, 783.99] : kind === 'success' ? [587.33, 783.99] : kind === 'reveal' ? [440, 659.25] : [392];
+      notes.forEach((frequency, index) => {
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        const start = context.currentTime + index * 0.105;
+        oscillator.type = kind === 'tap' ? 'sine' : 'triangle';
+        oscillator.frequency.setValueAtTime(frequency, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(kind === 'tap' ? 0.035 : 0.07, start + 0.018);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + (kind === 'unlock' ? 0.34 : 0.22));
+        oscillator.connect(gain);
+        gain.connect(effectsGainRef.current || masterGainRef.current || context.destination);
+        oscillator.start(start);
+        oscillator.stop(start + 0.36);
+      });
+    } catch {
+      // Le jeu reste utilisable si le navigateur bloque l'audio.
+    }
+  }
+
+  function handleButtonSound(event: React.MouseEvent<HTMLElement>) {
+    const target = event.target as HTMLElement;
+    const button = target.closest('button');
+    if (!button || button.disabled || button.dataset.silent === 'true') return;
+    if (target.closest('.ambience-control')) return;
+    const previous = lastSoundAtRef.current;
+    window.setTimeout(() => {
+      if (soundEnabled && lastSoundAtRef.current === previous) playSound('tap');
+    }, 12);
+  }
+
+  function changeAmbienceVolume(value: number) {
+    const next = Math.max(0, Math.min(100, value));
+    setAmbienceVolume(next);
+    localStorage.setItem('en-volume', String(next));
+    const context = ensureAudio();
+    if (context) {
+      startAmbience();
+      if (ambienceGainRef.current) ambienceGainRef.current.gain.setTargetAtTime(next / 100 * 0.19, context.currentTime, 0.12);
+    }
+  }
+
+  function changeEffectVolume(value: number) {
+    const next = Math.max(0, Math.min(100, value));
+    setEffectVolume(next);
+    localStorage.setItem('en-effects', String(next));
+    const context = ensureAudio();
+    if (context) {
+      if (!effectsGainRef.current) {
+        const effects = context.createGain();
+        effects.gain.value = next / 100;
+        effects.connect(masterGainRef.current || context.destination);
+        effectsGainRef.current = effects;
+      } else {
+        effectsGainRef.current.gain.setTargetAtTime(next / 100, context.currentTime, 0.08);
+      }
+    }
+  }
+
+  function toggleSound() {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    localStorage.setItem('en-sound', next ? 'on' : 'off');
+    const context = ensureAudio();
+    if (context) {
+      startAmbience();
+      if (masterGainRef.current) masterGainRef.current.gain.setTargetAtTime(next ? 1 : 0, context.currentTime, 0.08);
+    }
+    if (next) playSound('success');
+  }
+
+  const loadRooms = useCallback(async () => {
+    const response = await api.get('/api/rooms');
+    setRooms(response.data.rooms || []);
+  }, []);
+
+  const loadRoom = useCallback(async (id: string) => {
+    const requestId = ++loadRoomRequestRef.current;
+    const response = await api.get('/api/rooms/' + encodeURIComponent(id));
+    if (requestId !== loadRoomRequestRef.current) return;
+    const loadedRoom = response.data as RoomData;
+    setRoomData(loadedRoom);
+    setActiveRoomId(id);
+    let loadedMemories: MuseumMemory[] = [];
+    try {
+      const museumResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/museum');
+      if (requestId !== loadRoomRequestRef.current) return;
+      loadedMemories = museumResponse.data.memories as MuseumMemory[];
+      setMuseum(loadedMemories);
+    } catch {
+      if (requestId !== loadRoomRequestRef.current) return;
+      setMuseum([]);
+    }
+    const photoReferences: Record<string, string> = {};
+    loadedRoom.posts.forEach(post => {
+      if (post.answer.startsWith('PHOTO:')) photoReferences[post.id] = post.answer.slice(6);
+    });
+    loadedMemories.forEach(memory => {
+      if (memory.sourcePostId && memory.photoPath) photoReferences[memory.sourcePostId] = memory.photoPath;
+    });
+    const photoEntries = await Promise.all(Object.entries(photoReferences).map(async ([postId, path]) => {
+      try {
+        const photoResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/photo-url?path=' + encodeURIComponent(path));
+        return [postId, photoResponse.data.url] as [string, string];
+      } catch {
+        return null;
+      }
+    }));
+    if (requestId !== loadRoomRequestRef.current) return;
+    const restoredPhotoUrls: Record<string, string> = {};
+    photoEntries.forEach(entry => {
+      if (entry) restoredPhotoUrls[entry[0]] = entry[1];
+    });
+    setPhotoUrls(restoredPhotoUrls);
+    try {
+      const missionResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/secret-mission');
+      if (requestId !== loadRoomRequestRef.current) return;
+      setSecretMission(missionResponse.data.mission as SecretMission);
+    } catch {
+      if (requestId !== loadRoomRequestRef.current) return;
+      setSecretMission(null);
+      setNotice('Ta mission secrète n’a pas pu être chargée. Réessaie dans un instant.');
+    }
+    try {
+      const voteResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/group-vote');
+      if (requestId !== loadRoomRequestRef.current) return;
+      setGroupVote(voteResponse.data as GroupVote);
+    } catch {
+      if (requestId !== loadRoomRequestRef.current) return;
+      setGroupVote(null);
+    }
+    try {
+      const roleResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/secret-role');
+      if (requestId !== loadRoomRequestRef.current) return;
+      setSecretRole(roleResponse.data.role as SecretRole);
+    } catch {
+      if (requestId !== loadRoomRequestRef.current) return;
+      setSecretRole(null);
+    }
+    try {
+      const whisperResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/whispers');
+      if (requestId !== loadRoomRequestRef.current) return;
+      setWhispers(whisperResponse.data.messages as WhisperMessage[]);
+    } catch {
+      if (requestId !== loadRoomRequestRef.current) return;
+      setWhispers([]);
+    }
+    try {
+      const duoResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/duo');
+      if (requestId !== loadRoomRequestRef.current) return;
+      setDuoChallenge(duoResponse.data as DuoChallenge);
+    } catch {
+      if (requestId !== loadRoomRequestRef.current) return;
+      setDuoChallenge(null);
+    }
+  }, []);
+
+  loadRoomRef.current = loadRoom;
+  activeRoomRef.current = activeRoomId;
+
+  useEffect(() => {
+    if (!roomData || !user) return;
+    const key = 'en-tutorials-' + user.userId + '-' + roomData.room.id;
+    const baselineKey = 'en-progression-start-' + user.userId + '-' + roomData.room.id;
+    setTutorialRoomKey(key);
+    try {
+      const baseline = localStorage.getItem(baselineKey);
+      if (baseline === null) {
+        localStorage.setItem(baselineKey, String(personalMoments));
+        const alreadyUnlocked = progressionStages.filter(stage => stage.at <= personalMoments).map(stage => stage.id);
+        localStorage.setItem(key, JSON.stringify(alreadyUnlocked));
+        setTutorialSeen(alreadyUnlocked);
+      } else {
+        const saved = JSON.parse(localStorage.getItem(key) || '[]');
+        setTutorialSeen(Array.isArray(saved) ? saved : []);
+      }
+    } catch {
+      setTutorialSeen([]);
+    }
+    setTutorialFeature(null);
+  }, [roomData?.room.id, user?.userId]);
+
+  useEffect(() => {
+    if (!roomData || !user || tutorialFeature) return;
+    const expectedKey = 'en-tutorials-' + user.userId + '-' + roomData.room.id;
+    if (tutorialRoomKey !== expectedKey) return;
+    const next = progressionStages.find(stage => personalMoments >= stage.at && !tutorialSeen.includes(stage.id));
+    if (next) setTutorialFeature(next.id);
+  }, [roomData?.room.id, personalMoments, tutorialSeen, tutorialFeature, tutorialRoomKey, user?.userId]);
+
+  function openIslandPage(page: 'map' | 'play' | 'secrets' | 'links' | 'memories') {
+    setActiveIslandPage(page);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (soundEnabled) playSound('tap');
+  }
+
+  function closeProgressTutorial(openFeature = false) {
+    if (!currentTutorial || !user || !roomData) {
+      setTutorialFeature(null);
+      return;
+    }
+    const updated = Array.from(new Set([...tutorialSeen, currentTutorial.id]));
+    setTutorialSeen(updated);
+    localStorage.setItem('en-tutorials-' + user.userId + '-' + roomData.room.id, JSON.stringify(updated));
+    setTutorialFeature(null);
+    if (openFeature) {
+      const page = currentTutorial.id === 'votes' || currentTutorial.id === 'whispers' ? 'secrets' : currentTutorial.id === 'bonds' || currentTutorial.id === 'duos' || currentTutorial.id === 'letters' ? 'links' : 'memories';
+      setActiveIslandPage(page);
+      window.setTimeout(() => document.getElementById(currentTutorial.anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 180);
+    }
+  }
+
+  function replayProgressTutorial(featureId: string) {
+    setShowProgress(false);
+    setTutorialFeature(featureId);
+  }
+
+  async function startGroupVote() {
+    if (!roomData || groupVoteBusy || groupVoteActionRef.current || roomData.members.length < 2) return;
+    groupVoteActionRef.current = true;
+    setGroupVoteBusy(true);
+    try {
+      const prompt = groupVotePrompts[groupVotePromptIndex % groupVotePrompts.length];
+      await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/group-vote', { prompt });
+      const response = await api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/group-vote');
+      setGroupVote(response.data as GroupVote);
+      setNotice('La manche est ouverte. Chacun vote en secret.');
+      if (soundEnabled) playSound('reveal');
+    } catch {
+      setNotice('Impossible de lancer cette manche. Réessaie.');
+    } finally {
+      groupVoteActionRef.current = false;
+      setGroupVoteBusy(false);
+    }
+  }
+
+  async function castGroupVote(targetId: string) {
+    if (!roomData || !groupVote?.round || groupVoteBusy || groupVoteActionRef.current || groupVote.myVoteTargetId) return;
+    groupVoteActionRef.current = true;
+    setGroupVoteBusy(true);
+    try {
+      await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/group-vote/' + encodeURIComponent(groupVote.round.id) + '/vote', { targetId });
+      const response = await api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/group-vote');
+      setGroupVote(response.data as GroupVote);
+      setNotice('Ton vote est bien caché. Personne ne sait qui tu as choisi.');
+      if (soundEnabled) playSound('success');
+    } catch {
+      setNotice('Ton vote n’a pas pu être enregistré. Actualise et réessaie.');
+    } finally {
+      groupVoteActionRef.current = false;
+      setGroupVoteBusy(false);
+    }
+  }
+
+  async function castGroupPrediction(targetId: string) {
+    if (!roomData || !groupVote?.round || groupVoteBusy || groupVoteActionRef.current || groupVote.myPredictionTargetId) return;
+    groupVoteActionRef.current = true;
+    setGroupVoteBusy(true);
+    try {
+      await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/group-vote/' + encodeURIComponent(groupVote.round.id) + '/predict', { predictedTargetId: targetId });
+      const response = await api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/group-vote');
+      setGroupVote(response.data as GroupVote);
+      setNotice('Prédiction enregistrée. Tu as parié sur le regard du groupe.');
+      if (soundEnabled) playSound('success');
+    } catch {
+      setNotice('Impossible d’enregistrer ta prédiction. Réessaie.');
+    } finally {
+      groupVoteActionRef.current = false;
+      setGroupVoteBusy(false);
+    }
+  }
+
+  async function revealGroupVote() {
+    if (!roomData || !groupVote?.round || groupVoteBusy || groupVoteActionRef.current || groupVote.voteCount < groupVote.totalMembers) return;
+    groupVoteActionRef.current = true;
+    setGroupVoteBusy(true);
+    try {
+      await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/group-vote/' + encodeURIComponent(groupVote.round.id) + '/reveal', {});
+      const response = await api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/group-vote');
+      setGroupVote(response.data as GroupVote);
+      setNotice('Les secrets sont révélés. ✦');
+      if (soundEnabled) playSound('unlock');
+    } catch {
+      setNotice('Tout le monde doit avoir voté avant la révélation.');
+    } finally {
+      groupVoteActionRef.current = false;
+      setGroupVoteBusy(false);
+    }
+  }
+
+  async function completeSecretRole() {
+    if (!roomData || !secretRole || secretRole.completed || roleBusy) return;
+    setRoleBusy(true);
+    try {
+      const response = await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/secret-role/complete', {});
+      setSecretRole(response.data.role as SecretRole);
+      setNotice('Ton rôle secret est accompli. Bien joué. ✦');
+      if (soundEnabled) playSound('unlock');
+    } catch {
+      setNotice('Impossible de valider ton rôle pour le moment.');
+    } finally {
+      setRoleBusy(false);
+    }
+  }
+
+  async function startDuoChallenge() {
+    if (!roomData || duoBusy || roomData.members.length < 2) return;
+    setDuoBusy(true);
+    try {
+      const response = await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/duo', { action: 'draw' });
+      setDuoChallenge(response.data as DuoChallenge);
+      setNotice('Les duos sont tirés au sort. Chaque binôme garde sa mission secrète.');
+      if (soundEnabled) playSound('reveal');
+    } catch {
+      setNotice('Le prochain tirage attend que tout le cercle ait terminé.');
+      const refresh = await api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/duo');
+      setDuoChallenge(refresh.data as DuoChallenge);
+    } finally {
+      setDuoBusy(false);
+    }
+  }
+
+  async function completeDuoChallenge() {
+    if (!roomData || !duoChallenge?.assignment || duoChallenge.assignment.completed || duoBusy) return;
+    setDuoBusy(true);
+    try {
+      await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/duo', { action: 'complete', roundId: duoChallenge.assignment.roundId });
+      const refresh = await api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/duo');
+      setDuoChallenge(refresh.data as DuoChallenge);
+      setNotice('Ta part est validée. Ton partenaire doit aussi confirmer la sienne.');
+      if (soundEnabled) playSound('success');
+    } catch {
+      setNotice('Impossible de valider cette mission pour le moment.');
+    } finally {
+      setDuoBusy(false);
+    }
+  }
+
+  async function sendWhisper() {
+    if (!roomData || whisperBusy || whisperText.trim().length < 3 || whisperText.trim().length > 260) return;
+    setWhisperBusy(true);
+    try {
+      await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/whispers', { kind: whisperKind, text: whisperText.trim() });
+      setWhisperText('');
+      const response = await api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/whispers');
+      setWhispers(response.data.messages as WhisperMessage[]);
+      setNotice('Ton murmure a été glissé dans la boîte. Ton nom reste caché.');
+      if (soundEnabled) playSound('success');
+    } catch {
+      setNotice('Le murmure n’a pas pu être envoyé. Réessaie.');
+    } finally {
+      setWhisperBusy(false);
+    }
+  }
+
+  async function guessWhisper(messageId: string, guessedAuthorId: string) {
+    if (!roomData || whisperBusy) return;
+    setWhisperBusy(true);
+    try {
+      await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/whispers/' + encodeURIComponent(messageId) + '/guess', { guessedAuthorId });
+      const response = await api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/whispers');
+      setWhispers(response.data.messages as WhisperMessage[]);
+      setNotice('Ton intuition est enregistrée. Le mystère continue.');
+      if (soundEnabled) playSound('tap');
+    } catch {
+      setNotice('Tu as peut-être déjà deviné ce message.');
+    } finally {
+      setWhisperBusy(false);
+    }
+  }
+
+  async function completeSecretMission() {
+    if (!roomData || !secretMission || secretMission.completed || missionBusy) return;
+    setMissionBusy(true);
+    try {
+      const response = await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/secret-mission/complete', {});
+      setSecretMission(response.data.mission as SecretMission);
+      setNotice('Mission accomplie. Ton secret reste entre toi et toi. ✦');
+      if (soundEnabled) playSound('unlock');
+    } catch {
+      setNotice('Impossible de valider la mission pour le moment. Réessaie.');
+    } finally {
+      setMissionBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    const code = invitesClient.getPendingCode();
+    if (code) setPendingInvite(code);
+    auth
+      .getUser()
+      .then(async currentUser => {
+        setUser(currentUser);
+        if (currentUser) {
+          setPseudo(currentUser.name || '');
+          await loadRooms();
+        }
+      })
+      .catch(() =>
+        setNotice(
+          'Impossible de restaurer la session. Réessaie de te connecter.'
+        )
+      )
+      .finally(() => setLoading(false));
+  }, [loadRooms]);
+
+  useEffect(() => {
+    if (!user) return;
+    const connection = ws.connect();
+    connectionRef.current = connection;
+    connection.onMessage(message => {
+      if (message?.type !== 'entity.update') return;
+      const payload = message.payload;
+      if (
+        payload?.entity_type !== 'room' ||
+        payload.entity_id !== activeRoomRef.current
+      )
+        return;
+      if (payload.data?.type === 'post' && payload.data.post) {
+        void loadRoomRef.current(payload.entity_id);
+      } else if (payload.data?.type === 'member' || payload.data?.type === 'group_vote' || payload.data?.type === 'duo' || payload.data?.type === 'museum' || payload.data?.type === 'bond' || payload.data?.type === 'sealed_letter' || payload.data?.type === 'reaction' || payload.data?.type === 'comment') {
+        if (payload.data?.type === 'bond') window.dispatchEvent(new Event('en-bond-update'));
+        if (payload.data?.type === 'sealed_letter') window.dispatchEvent(new Event('en-sealed-letter-update'));
+        void loadRoomRef.current(payload.entity_id);
+      }
+    });
+    connection.ready.catch(() =>
+      setNotice(
+        'La connexion en direct a échoué. Recharge la page pour réessayer.'
+      )
+    );
+    return () => {
+      connection.disconnect();
+      connectionRef.current = null;
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (!roomData) return;
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible' && activeRoomRef.current) {
+        void loadRoomRef.current(activeRoomRef.current).catch(() => undefined);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refreshIfVisible();
+    };
+    window.addEventListener('online', refreshIfVisible);
+    document.addEventListener('visibilitychange', onVisibility);
+    const interval = window.setInterval(refreshIfVisible, 25000);
+    return () => {
+      window.removeEventListener('online', refreshIfVisible);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(interval);
+    };
+  }, [roomData?.room.id]);
+
+  useEffect(() => {
+    if (!roomData) return;
+    roomData.posts.filter(post => post.answer.startsWith('PHOTO:')).forEach(post => {
+      const path = post.answer.slice(6);
+      if (!photoUrls[post.id]) {
+        api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/photo-url', { params: { path } })
+          .then(response => setPhotoUrls(current => ({ ...current, [post.id]: response.data.url })))
+          .catch(() => undefined);
+      }
+    });
+  }, [roomData, photoUrls]);
+
+  useEffect(() => {
+    const connection = connectionRef.current;
+    if (!activeRoomId || !connection) return;
+    let cancelled = false;
+    let subscribed = false;
+    void connection.ready
+      .then(async () => {
+        if (cancelled || !connection.connectionId) return;
+        await api.post('/api/subscriptions', {
+          entity_type: 'room',
+          entity_id: activeRoomId,
+          connection_id: connection.connectionId,
+        });
+        subscribed = true;
+      })
+      .catch(() => setNotice('Le direct est indisponible pour le moment.'));
+    return () => {
+      cancelled = true;
+      if (subscribed && connection.connectionId) {
+        void api
+          .post('/api/subscriptions/remove', {
+            entity_type: 'room',
+            entity_id: activeRoomId,
+            connection_id: connection.connectionId,
+          })
+          .catch(() => undefined);
+      }
+    };
+  }, [activeRoomId, user]);
+
+  useEffect(() => {
+    if (!pendingInvite || !user) return;
+    api
+      .get('/api/invites/' + encodeURIComponent(pendingInvite))
+      .then(response => {
+        if (response.data.status === 'open')
+          setInviteStatus('Invitation valide : tu peux rejoindre ce salon.');
+        else setInviteStatus('Cette invitation n’est plus disponible.');
+      })
+      .catch(() => setInviteStatus('Invitation introuvable ou expirée.'));
+  }, [pendingInvite, user]);
+
+  async function signIn() {
+    setBusy(true);
+    setNotice('');
+    try {
+      await auth.signInWithRedirect();
+    } catch {
+      setNotice(
+        'La connexion n’a pas démarré. Vérifie les cookies et réessaie.'
+      );
+      setBusy(false);
+    }
+  }
+
+  async function createRoom(event: React.FormEvent) {
+    event.preventDefault();
+    if (!roomTitle.trim()) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      const response = await api.post('/api/rooms', {
+        title: roomTitle.trim(),
+        displayName: pseudo.trim() || user?.name || 'Un ami',
+      });
+      setRoomTitle('');
+      await loadRooms();
+      await loadRoom(response.data.room.id);
+      setInviteUrl(
+        invitesClient.buildJoinUrl(response.data.inviteCode, { path: '#/join' })
+      );
+      setShowInvite(true);
+    } catch {
+      setNotice('Impossible de créer le salon. Réessaie dans un instant.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function joinByCode(code: string) {
+    if (!code.trim()) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      const response = await api.post(
+        '/api/invites/' + encodeURIComponent(code.trim()) + '/join',
+        {
+          displayName: pseudo.trim() || user?.name || 'Un ami',
+        }
+      );
+      invitesClient.clearPendingCode();
+      setPendingInvite('');
+      setJoinCode('');
+      setInviteStatus('');
+      await loadRooms();
+      await loadRoom(response.data.roomId);
+    } catch {
+      setNotice(
+        'Impossible de rejoindre ce salon. Le code est peut-être expiré.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createInvite() {
+    if (!activeRoomId) return;
+    setBusy(true);
+    try {
+      const response = await api.post(
+        '/api/rooms/' + encodeURIComponent(activeRoomId) + '/invite'
+      );
+      setInviteUrl(
+        invitesClient.buildJoinUrl(response.data.code, { path: '#/join' })
+      );
+      setShowInvite(true);
+    } catch {
+      setNotice('Impossible de créer le lien d’invitation.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function uploadPhoto(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file || !roomData) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 4 * 1024 * 1024) {
+      setNotice('Choisis une image JPG, PNG ou WebP de 4 Mo maximum.');
+      return;
+    }
+    setPhotoBusy(true);
+    try {
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const response = await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/photos', {
+        data,
+        contentType: file.type,
+        prompt: currentPrompt,
+      });
+      setPhotoUrls(current => ({ ...current, [response.data.post.id]: response.data.photoUrl }));
+      await loadRoom(roomData.room.id);
+      setNotice('Ta photo a rejoint le carnet du groupe ✳');
+      if (soundEnabled) playSound('success');
+    } catch {
+      setNotice('La photo n’a pas pu être envoyée. Réessaie avec une image plus légère.');
+    } finally {
+      setPhotoBusy(false);
+      event.target.value = '';
+    }
+  }
+
+  async function togglePostReaction(postId: string, emoji: string) {
+    if (!roomData || reactionBusyPostId) return;
+    setReactionBusyPostId(postId);
+    try {
+      await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/posts/' + encodeURIComponent(postId) + '/reactions', { emoji });
+      await loadRoom(roomData.room.id);
+      if (soundEnabled) playSound('tap');
+    } catch {
+      setNotice('Cette réaction n’a pas pu être enregistrée. Réessaie.');
+    } finally {
+      setReactionBusyPostId('');
+    }
+  }
+
+  async function submitPostComment(postId: string) {
+    if (!roomData || commentBusyPostId) return;
+    const text = (commentDrafts[postId] || '').trim();
+    if (!text || text.length > 280) return;
+    setCommentBusyPostId(postId);
+    try {
+      await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/posts/' + encodeURIComponent(postId) + '/comments', { text });
+      setCommentDrafts(current => ({ ...current, [postId]: '' }));
+      await loadRoom(roomData.room.id);
+      setCommentOpenPostId(postId);
+      setNotice('Ta réponse a rejoint la conversation. ✦');
+      if (soundEnabled) playSound('success');
+    } catch {
+      setNotice('Ta réponse n’a pas pu être envoyée. Réessaie.');
+    } finally {
+      setCommentBusyPostId('');
+    }
+  }
+
+  async function deletePostComment(commentId: string) {
+    if (!roomData || commentDeleteBusyId) return;
+    setCommentDeleteBusyId(commentId);
+    try {
+      await api.delete('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/comments/' + encodeURIComponent(commentId));
+      await loadRoom(roomData.room.id);
+      setNotice('Ta réponse a été retirée.');
+    } catch {
+      setNotice('Impossible de retirer cette réponse. Réessaie.');
+    } finally {
+      setCommentDeleteBusyId('');
+    }
+  }
+
+  async function copyPostToClipboard(post: Post) {
+    const content = [
+      'ENTRE NOUS · ' + post.name,
+      new Date(post.createdAt).toLocaleString('fr-FR'),
+      '',
+      post.prompt,
+      post.answer.startsWith('PHOTO:') ? '[Photo partagée dans le salon]' : post.answer,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedPostId(post.id);
+      window.setTimeout(() => setCopiedPostId(current => current === post.id ? '' : current), 2200);
+    } catch {
+      setNotice('La copie n’a pas fonctionné sur cet appareil.');
+    }
+  }
+
+  async function submitAnswer(event: React.FormEvent) {
+    event.preventDefault();
+    if (!roomData || !answer.trim() || answerSubmitRef.current) return;
+    if (kind === 'vote' && !selectedVote) {
+      setNotice('Choisis une personne avant de valider ton vote.');
+      return;
+    }
+    answerSubmitRef.current = true;
+    setBusy(true);
+    try {
+      await api.post(
+        '/api/rooms/' + encodeURIComponent(roomData.room.id) + '/posts',
+        {
+          kind,
+          prompt: currentPrompt,
+          answer: answer.trim(),
+          targetId: kind === 'vote' ? selectedVote : undefined,
+        }
+      );
+      setAnswer('');
+      setSelectedVote('');
+      setSpecialCard(null);
+      setRevealPrompt(false);
+      setDeckIndex(index => index + 1);
+      setNotice('✦ Réponse partagée. La prochaine carte est prête.');
+      await loadRoom(roomData.room.id);
+      if (soundEnabled) playSound('success');
+    } catch {
+      setNotice('Ta réponse n’a pas pu être enregistrée.');
+    } finally {
+      answerSubmitRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function savePostToMuseum(post: Post) {
+    if (!roomData || museum.some(item => item.sourcePostId === post.id)) return;
+    setMuseumBusy(true);
+    try {
+      const response = await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/museum', { postId: post.id });
+      setMuseum(current => [response.data.memory as MuseumMemory, ...current]);
+      setNotice('Ce moment est conservé dans le musée du cercle. ✦');
+      if (soundEnabled) playSound('unlock');
+    } catch {
+      setNotice('Impossible de conserver ce souvenir. Réessaie.');
+    } finally {
+      setMuseumBusy(false);
+    }
+  }
+
+  async function saveMuseumNote() {
+    if (!roomData || museumNote.trim().length < 3 || museumBusy) return;
+    setMuseumBusy(true);
+    try {
+      const response = await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/museum', { text: museumNote.trim() });
+      setMuseum(current => [response.data.memory as MuseumMemory, ...current]);
+      setMuseumNote('');
+      setNotice('Ta note a rejoint le musée partagé. ✦');
+      if (soundEnabled) playSound('success');
+    } catch {
+      setNotice('La note n’a pas pu être conservée. Réessaie.');
+    } finally {
+      setMuseumBusy(false);
+    }
+  }
+
+  async function removeMuseumMemory(memoryId: string) {
+    if (!roomData) return;
+    try {
+      await api.delete('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/museum/' + encodeURIComponent(memoryId));
+      setMuseum(current => current.filter(item => item.id !== memoryId));
+      setNotice('Souvenir retiré du musée.');
+    } catch {
+      setNotice('Seule la personne qui a ajouté ce souvenir peut le retirer.');
+    }
+  }
+
+  function chooseNextSpeaker() {
+    if (!roomData || roomData.members.length === 0) return;
+    const participation = roomData.members.map(member => ({
+      member,
+      count: roomData.posts.filter(post => post.userId === member.userId).length
+    }));
+    const leastActive = Math.min(...participation.map(item => item.count));
+    let pool = participation.filter(item => item.count === leastActive);
+    const withoutLast = pool.filter(item => item.member.userId !== lastSpeaker);
+    if (withoutLast.length > 0) pool = withoutLast;
+    const chosen = pool[Math.floor(Math.random() * pool.length)].member;
+    setNextSpeaker(chosen.name);
+    setNextSpeakerId(chosen.userId);
+    setLastSpeaker(chosen.userId);
+    setNotice('C’est au tour de ' + chosen.name + ' ✦');
+  }
+
+  async function copyInvite() {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setNotice('Copie impossible : sélectionne le lien pour le copier.');
+    }
+  }
+
+  function backHome() {
+    setActiveRoomId('');
+    setRoomData(null);
+    setShowInvite(false);
+    setInviteUrl('');
+    setConfirmLeave(false);
+  }
+
+  async function leaveRoom() {
+    if (!roomData) return;
+    setBusy(true);
+    try {
+      await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/leave');
+      backHome();
+      await loadRooms();
+      setNotice('Tu as quitté ce salon. Tu pourras rejoindre à nouveau avec une invitation.');
+    } catch {
+      setNotice('Impossible de quitter ce salon pour le moment.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <main className="loading-screen">
+        <div className="brand-mark">EN</div>
+        <p>On prépare la rencontre…</p>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <main className="auth-screen">
+        <div className="topline">
+          <span className="brand-mark">EN</span>
+          <span className="wordmark">ENTRE NOUS</span>
+          <span className="top-note">LE JEU DES VRAIS LIENS</span>
+        </div>
+        <section className="auth-hero">
+          <div className="eyebrow">
+            <Sparkles size={15} /> LES CONVERSATIONS QUI RESTENT
+          </div>
+          <h1>
+            On se connaît
+            <br />
+            <em>vraiment ?</em>
+          </h1>
+          <p>
+            Des questions qui rapprochent, des dilemmes qui révèlent et des
+            petits défis pour découvrir les gens autrement.
+          </p>
+          <div className="auth-art">
+            <div className="orbit orbit-one" />
+            <div className="orbit orbit-two" />
+            <span className="art-face face-one">☺</span>
+            <span className="art-face face-two">✳</span>
+            <span className="art-face face-three">✦</span>
+            <span className="art-caption">
+              moins de scroll,
+              <br />
+              plus de nous.
+            </span>
+          </div>
+          <button
+            className="primary-button sign-button"
+            onClick={signIn}
+            disabled={busy}
+          >
+            <LogIn size={18} /> Se connecter pour jouer{' '}
+            <ArrowUpRight size={18} />
+          </button>
+          <p className="fineprint">
+            Connexion sécurisée · Tes salons restent privés
+          </p>
+        </section>
+        {notice && <div className="toast">{notice}</div>}
+      </main>
+    );
+  }
+
+  return (
+    <main className="app-shell" onClickCapture={handleButtonSound}>
+      <header className="topline app-topline">
+        <div className="brand-lockup">
+          <span className="brand-mark">EN</span>
+          <span className="wordmark">ENTRE NOUS</span>
+        </div>
+        <div className="user-chip">
+          <span className="online-dot" />
+          {pseudo || user.name || 'Membre'}
+        </div>
+      </header>
+
+      {roomData ? (
+        <section className="room-screen">
+          <div className="room-exit-bar"><button className="back-button" onClick={backHome}><ArrowLeft size={17} /> Mes salons</button><div className="sound-console"><button className="sound-toggle" type="button" onClick={toggleSound} aria-label={soundEnabled ? 'Désactiver les sons' : 'Activer les sons'}>{soundEnabled ? <Volume2 size={16}/> : <VolumeX size={16}/>}<span>{soundEnabled ? 'SON ON' : 'SON OFF'}</span></button><label className="ambience-control"><Music size={13}/><input aria-label="Volume de la musique d'ambiance" type="range" min="0" max="100" value={ambienceVolume} onChange={event => changeAmbienceVolume(Number(event.target.value))}/><b>{ambienceVolume}</b></label><label className="effects-control" title="Volume des effets sonores"><Sparkles size={12}/><input aria-label="Volume des effets sonores" type="range" min="0" max="100" value={effectVolume} onChange={event => changeEffectVolume(Number(event.target.value))}/><b>{effectVolume}</b></label></div><button className="leave-room-button" type="button" onClick={()=>setConfirmLeave(true)}>QUITTER LE SALON <DoorOpen size={15}/></button></div>
+          {confirmLeave && <div className="leave-confirm"><div><strong>Tu veux partir ?</strong><p>Tu ne verras plus ce salon dans tes espaces. Tu pourras le rejoindre à nouveau avec une invitation.</p></div><button type="button" className="leave-cancel" onClick={()=>setConfirmLeave(false)}>RESTER</button><button type="button" className="leave-confirm-action" disabled={busy} onClick={()=>void leaveRoom()}>{busy?'...':'QUITTER'}</button></div>}
+          <div className="room-heading">
+            <div>
+              <div className="eyebrow">
+                SALON PRIVÉ <span className="live-dot" /> EN DIRECT
+              </div>
+              <h1>{roomData.room.title}</h1>
+              <p>
+                {roomData.members.length} personne
+                {roomData.members.length > 1 ? 's' : ''} dans la conversation
+              </p>
+            </div>
+            <button
+              className="icon-button"
+              onClick={createInvite}
+              aria-label="Inviter des amis"
+            >
+              <Link2 size={19} />
+            </button>
+          </div>
+          <div className="member-row">
+            {roomData.members.map((member, index) => (
+              <div
+                className="member-avatar"
+                key={member.userId}
+                title={member.name}
+              >
+                {member.name.slice(0, 1).toUpperCase()}
+                <span>{index === 0 ? '✦' : ''}</span>
+              </div>
+            ))}
+            <button className="add-member" onClick={createInvite}>
+              <Plus size={17} />
+            </button>
+          </div>
+
+          <nav className="island-page-nav" aria-label="Pages de l'île">
+            {([{id:'map',label:'Carte',icon:'⌖'},{id:'play',label:'Jouer',icon:'✧'},{id:'secrets',label:'Secrets',icon:'☾'},{id:'links',label:'Liens',icon:'♡'},{id:'memories',label:'Souvenirs',icon:'▤'}] as const).map(page => <button type="button" key={page.id} className={activeIslandPage === page.id ? 'island-page-tab active' : 'island-page-tab'} aria-current={activeIslandPage === page.id ? 'page' : undefined} onClick={() => openIslandPage(page.id)}><span>{page.icon}</span><small>{page.label}</small></button>)}
+          </nav>
+          {([
+            { id: 'map', className: 'scene-map', glyph: '⌖', eyebrow: 'VUE D’ENSEMBLE', title: 'Les terres du cercle', note: 'Un territoire façonné par vos moments partagés.' },
+            { id: 'play', className: 'scene-play', glyph: '✧', eyebrow: 'PLACE DES RENCONTRES', title: 'Le feu de camp', note: 'Piochez une carte, prenez la parole et laissez la soirée vous surprendre.' },
+            { id: 'secrets', className: 'scene-secrets', glyph: '☾', eyebrow: 'OBSERVATOIRE & GROTTE', title: 'Les lieux de l’inavoué', note: 'Les votes restent dans l’ombre. Les murmures attendent une intuition.' },
+            { id: 'links', className: 'scene-links', glyph: '♡', eyebrow: 'BIBLIOTHÈQUE & JARDIN', title: 'Le jardin des liens', note: 'Quelques mots sincères peuvent dessiner une constellation.' },
+            { id: 'memories', className: 'scene-memories', glyph: '▤', eyebrow: 'ARCHIVES DU CERCLE', title: 'La maison des souvenirs', note: 'Retrouvez les traces, les histoires et les instants à garder.' }
+          ] as const).filter(page => page.id === activeIslandPage).map(page => <section key={page.id} className={'island-scene-intro ' + page.className} aria-label={page.title}>
+            <div className="island-scene-art" aria-hidden="true"><span className="scene-orbit scene-orbit-one"/><span className="scene-orbit scene-orbit-two"/><span className="scene-glyph">{page.glyph}</span><i className="scene-spark scene-spark-one">✦</i><i className="scene-spark scene-spark-two">✧</i></div>
+            <div className="island-scene-copy"><span>{page.eyebrow}</span><h2>{page.title}</h2><p>{page.note}</p></div>
+          </section>)}
+          {activeIslandPage === 'map' && <>
+          <section className="island-exploration" aria-label="Explorer les lieux de l'île">
+            <div className="island-exploration-heading"><span>✧ TON ÎLE, TES LIEUX</span><small>Choisis un endroit pour t'y rendre</small></div>
+            <div className="island-interior-map">
+              <svg className={'interior-landscape island-growth-' + Math.min(4, Math.floor(answeredCount / 3))} viewBox="0 0 700 310" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+                <defs><linearGradient id="islandSea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#245c67"/><stop offset="1" stopColor="#142c45"/></linearGradient><linearGradient id="islandMeadow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#8cae7a"/><stop offset="1" stopColor="#466e61"/></linearGradient></defs>
+                <path d="M0 0H700V310H0Z" fill="url(#islandSea)"/><g fill="none" stroke="#a5d9c0" opacity=".2"><path d="M0 55Q160 25 310 58T700 45"/><path d="M0 240Q170 210 350 245T700 225"/></g>
+                <path d="M65 175Q83 95 182 94Q231 31 337 65Q411 23 493 87Q602 87 644 170Q629 247 529 260Q404 298 297 265Q151 288 65 175Z" fill="#263d3e"/>
+                <path d="M78 163Q104 102 190 107Q251 49 338 78Q415 40 486 99Q581 95 625 166Q600 232 513 244Q402 278 303 247Q158 268 78 163Z" fill="url(#islandMeadow)" stroke="#c1d3a0" strokeWidth="4"/>
+                <path d="M115 172Q185 130 258 165T393 159T575 168" fill="none" stroke="#e4d29c" strokeWidth="9" strokeLinecap="round" strokeDasharray="2 10"/>
+                <path d="M240 130L275 66L308 130M392 128L425 79L452 130" fill="#657b7c" stroke="#d1d8c2" strokeWidth="5"/>
+                <g fill="#304f46" stroke="#b3c994" strokeWidth="2"><path d="M139 158l-18-37 18-28 19 28zM558 172l-17-35 17-27 18 27zM183 218l-12-25 12-19 13 19z"/></g>
+                <g fill="#473d58" stroke="#efd49e" strokeWidth="3"><path d="M305 151V109l31-29 31 29v42zM365 168V132l25-23 25 23v36zM455 169V141l20-19 20 19v28z"/></g>
+                <g fill="#ffe2a1"><rect x="328" y="119" width="14" height="23"/><rect x="379" y="141" width="12" height="17"/><rect x="466" y="146" width="10" height="16"/></g>
+                <g fill="#fff0c6"><circle cx="336" cy="111" r="4"/><circle cx="390" cy="134" r="3"/><circle cx="471" cy="139" r="3"/></g>
+                <g className="island-memory-lights">{Array.from({length:Math.min(14, Math.floor(answeredCount / 2))}, (_, index) => <g key={index}><circle cx={145 + ((index * 67) % 405)} cy={115 + ((index * 29) % 92)} r={index % 3 === 0 ? 4 : 2.5}/><circle cx={145 + ((index * 67) % 405)} cy={115 + ((index * 29) % 92)} r={index % 3 === 0 ? 9 : 6} className="island-light-halo"/></g>)}</g>
+                {answeredCount >= 3 && <g className="island-grown-garden"><path d="M205 194q-10-18 0-28q10 10 0 28m0-8q-14-12-20-4q8 13 20 4M520 205q-10-18 0-28q10 10 0 28m0-8q-14-12-20-4q8 13 20 4" fill="#b8d59a" stroke="#dce9b6" strokeWidth="2"/><circle cx="205" cy="166" r="5" fill="#f4d59b"/><circle cx="520" cy="177" r="5" fill="#f4d59b"/></g>}
+                {answeredCount >= 8 && <g className="island-grown-arch"><path d="M260 151v-17q0-28 28-28t28 28v17" fill="none" stroke="#e9d5a2" strokeWidth="7"/><path d="M260 151h56" stroke="#e9d5a2" strokeWidth="5"/><circle cx="288" cy="104" r="5" fill="#fff0c6"/></g>}{answeredCount >= 12 && <g className="island-grown-tower"><path d="M548 176V112l23-22 23 22v64z" fill="#526276" stroke="#e9d5a2" strokeWidth="4"/><path d="M566 90V72h10v18" fill="#e9d5a2"/><circle cx="571" cy="116" r="5" fill="#fff0c6"/></g>}{answeredCount >= 16 && <g className="island-grown-bridge"><path d="M225 209q48-55 96 0" fill="none" stroke="#e7cf9d" strokeWidth="7"/></g>}{roomData.members.length >= 4 && <g className="island-grown-homes"><path d="M92 178v-21l18-17 18 17v21zM585 202v-20l16-15 16 15v20z" fill="#66516a" stroke="#e9d5a2" strokeWidth="3"/></g>}
+              </svg>
+              <div className="interior-map-caption"><span>LE SENTIER DES RENCONTRES</span><i>✦</i><span>{roomData.members.length} voyageurs · {answeredCount} traces · {islandGrowthNames[islandGrowthLevel]}</span></div>
+              <div className="island-growth-meter"><div><span>ÉVOLUTION DU TERRITOIRE</span><strong>ÉTAPE {islandGrowthLevel + 1} / 7</strong></div><i><b style={{width:((islandGrowthLevel + 1) / 7 * 100) + '%'}}/></i><small>{Math.max(0, ((islandGrowthLevel + 1) * 4) - answeredCount)} moment(s) avant la prochaine transformation</small></div>
+              <div className="island-landmark-list" aria-label="Choisir un lieu à explorer">
+                {[
+                  {id:'game-panel',name:'Place des rencontres',kind:'Jeux & cartes',glyph:'✧',tone:'plaza',show:true},
+                  {id:'feature-votes',name:'Observatoire',kind:'Votes secrets',glyph:'◉',tone:'observatory',show:unlockedFeatures.includes('votes')},
+                  {id:'feature-whispers',name:'Grotte des murmures',kind:'Messages anonymes',glyph:'☾',tone:'cave',show:unlockedFeatures.includes('whispers')},
+                  {id:'feature-grimoire',name:'Bibliothèque des liens',kind:'Grimoire',glyph:'⌘',tone:'library',show:unlockedFeatures.includes('bonds')},
+                  {id:'feature-duos',name:'Jardin des rencontres',kind:'Missions & duos',glyph:'♧',tone:'garden',show:unlockedFeatures.includes('duos')},
+                  {id:'feed-section',name:'Place des souvenirs',kind:'Carnet collectif',glyph:'▤',tone:'archive',show:true},
+                  {id:'feature-museum',name:'Musée des traces',kind:'Souvenirs conservés',glyph:'✦',tone:'museum',show:unlockedFeatures.includes('museum')},
+                  {id:'progression-desk',name:'Phare des découvertes',kind:'Progression',glyph:'⌁',tone:'lighthouse',show:true}
+                ].filter(place => place.show).map((place,index) => <button type="button" className={'island-landmark landmark-'+place.tone} key={place.id} style={{'--landmark-index':index} as React.CSSProperties} onClick={() => openIslandPage(place.id === 'game-panel' ? 'play' : place.id === 'feature-votes' || place.id === 'feature-whispers' ? 'secrets' : place.id === 'feature-grimoire' || place.id === 'feature-duos' ? 'links' : place.id === 'feed-section' || place.id === 'feature-museum' ? 'memories' : 'map')}><span className="landmark-glyph">{place.glyph}</span><span className="landmark-copy"><strong>{place.name}</strong><small>{place.kind}</small></span><ArrowUpRight size={15}/></button>)}
+              </div>
+            </div>
+          </section>
+          <section className="progression-desk" id="progression-desk" aria-label="Progression des découvertes">
+            <button type="button" className="progression-desk-toggle" onClick={() => setShowProgress(value => !value)} aria-expanded={showProgress}>
+              <span className="progression-desk-seal">✦</span>
+              <span><small>TON PARCOURS DANS CE CERCLE</small><strong>{unlockedFeatures.length} / {progressionStages.length} découvertes éveillées</strong><i><b style={{ width: (unlockedFeatures.length / progressionStages.length * 100) + '%' }} /></i></span>
+              <span className="progression-desk-arrow">{showProgress ? '−' : '+'}</span>
+            </button>
+            {showProgress && <div className="progression-desk-content">
+              <p>{personalMoments === 0 ? 'Commence par partager un premier moment. Le reste apparaîtra naturellement.' : personalMoments + ' moment' + (personalMoments > 1 ? 's' : '') + ' partagé' + (personalMoments > 1 ? 's' : '') + ' par toi dans ce salon.'}</p>
+              <div className="progression-stage-list">{progressionStages.map(stage => {
+                const unlocked = unlockedFeatures.includes(stage.id);
+                return <article className={unlocked ? 'progression-stage unlocked' : 'progression-stage'} key={stage.id}>
+                  <span className="progression-stage-icon">{unlocked ? stage.icon : '◇'}</span>
+                  <div><strong>{unlocked ? stage.name : 'Une découverte à venir'}</strong><small>{unlocked ? stage.description : Math.max(0, stage.at - personalMoments) + ' moment' + (stage.at - personalMoments > 1 ? 's' : '') + ' avant le prochain éveil'}</small></div>
+                  {unlocked ? <button type="button" onClick={() => replayProgressTutorial(stage.id)}>REVOIR</button> : <span className="progression-lock">SCELLÉ</span>}
+                </article>;
+              })}</div>
+              {nextDiscovery && <div className="progression-next-hint">✧ Prochaine découverte : encore {Math.max(0, nextDiscovery.at - personalMoments)} moment{nextDiscovery.at - personalMoments > 1 ? 's' : ''} à partager.</div>}
+            </div>}
+          </section>
+          </>}
+          {activeIslandPage === 'secrets' && <>
+          {!unlockedFeatures.includes('votes') && !unlockedFeatures.includes('whispers') && <div className="island-page-empty"><span>☾</span><h2>Les secrets sont encore scellés</h2><p>Partage quelques moments dans le jeu pour éveiller les lieux cachés de cette île.</p></div>}
+          {unlockedFeatures.includes('votes') ? <section className="group-vote-club island-place island-observatory" id="feature-votes">
+            <div className="group-vote-heading">
+              <span className="group-vote-stamp">01 / LES SECRETS</span>
+              <span className="group-vote-eye">◉</span>
+              <div className="event-label">LE CERCLE DES SOUS-ENTENDUS</div>
+              <h2>Qui pense quoi ?</h2>
+              <p>Tout le monde choisit en privé. Les résultats restent cachés jusqu’au dernier vote.</p>
+            </div>
+            {!groupVote?.round ? <div className="group-vote-start">
+              <div className="group-vote-question">{groupVotePrompts[groupVotePromptIndex % groupVotePrompts.length]}</div>
+              <button type="button" className="group-vote-change" onClick={() => setGroupVotePromptIndex(index => (index + 1) % groupVotePrompts.length)}>UNE AUTRE QUESTION ↻</button>
+              <button type="button" className="group-vote-launch" disabled={groupVoteBusy || roomData.members.length < 2} onClick={() => void startGroupVote()}>{groupVoteBusy ? 'OUVERTURE…' : 'OUVRIR LE SCRUTIN ✦'}</button>
+              {roomData.members.length < 2 && <small>Il faut au moins deux personnes pour ouvrir le scrutin.</small>}
+            </div> : groupVote.round.status === 'open' ? <div className="group-vote-live">
+              <div className="group-vote-question">{groupVote.round.prompt}</div>
+              <div className="group-vote-progress"><span>{groupVote.voteCount} / {groupVote.totalMembers} votes · {groupVote.predictionCount} / {groupVote.totalMembers} prédictions</span><div><i style={{width:(Math.min(groupVote.voteCount, groupVote.predictionCount) / Math.max(1, groupVote.totalMembers) * 100) + '%'}}/></div></div>
+              {!groupVote.isParticipant ? <div className="group-vote-sealed"><span>✦</span><strong>Cette manche était déjà ouverte à ton arrivée.</strong><small>Tu pourras participer au prochain scrutin. Les votes en cours restent inchangés.</small></div> : groupVote.myVoteTargetId ? <div className="group-vote-sealed"><span>✦</span><strong>Ton choix est dans l’urne.</strong><small>Il restera invisible jusqu’à la révélation collective.</small></div> : <div className="group-vote-choices"><span className="event-label">1 · TON VOTE SECRET</span>{roomData.members.filter(member => groupVote.participantIds.includes(member.userId)).map(member => <button type="button" key={member.userId} disabled={groupVoteBusy} onClick={() => void castGroupVote(member.userId)}><i>{member.name.slice(0,1).toUpperCase()}</i><span>{member.name}</span><b>VOTER ↗</b></button>)}</div>}
+              {groupVote.isParticipant && groupVote.myVoteTargetId && (groupVote.myPredictionTargetId ? <div className="group-vote-sealed prediction-sealed"><span>◎</span><strong>Ta prédiction est scellée.</strong><small>Tu découvriras si tu avais vu juste après la révélation.</small></div> : <div className="group-vote-choices prediction-choices"><span className="event-label">2 · QUI PENSES-TU QUI VA GAGNER ?</span>{roomData.members.filter(member => groupVote.participantIds.includes(member.userId)).map(member => <button type="button" key={member.userId} disabled={groupVoteBusy} onClick={() => void castGroupPrediction(member.userId)}><i>?</i><span>{member.name}</span><b>PRÉDIRE ↗</b></button>)}</div>)}
+              <button type="button" className="group-vote-reveal" disabled={groupVoteBusy || groupVote.voteCount < groupVote.totalMembers || groupVote.predictionCount < groupVote.totalMembers} onClick={() => void revealGroupVote()}>{groupVote.voteCount < groupVote.totalMembers || groupVote.predictionCount < groupVote.totalMembers ? 'VOTES ET PRÉDICTIONS REQUIS' : 'RÉVÉLER LES SECRETS ✦'}</button>
+            </div> : <div className="group-vote-results">
+              <div className="group-vote-question">{groupVote.round.prompt}</div>
+              <div className="group-vote-result-title">LES URNES SONT OUVERTES</div>
+              <div className="group-vote-prediction-score">◎ {groupVote.correctPredictionCount} / {groupVote.totalMembers} personnes avaient vu juste</div>
+              {groupVote.results.map((result,index) => <div className="group-vote-result-row" key={result.userId}><span className="group-vote-rank">{index === 0 ? '✦' : String(index + 1).padStart(2,'0')}</span><strong>{result.name}</strong><div><i style={{width:(result.count / Math.max(1, ...groupVote.results.map(item => item.count)) * 100) + '%'}}/></div><b>{result.count}</b><small className="prediction-result">◎ {result.predictedCount} prédiction{result.predictedCount > 1 ? 's' : ''}</small></div>)}
+              <button type="button" className="group-vote-launch" disabled={groupVoteBusy} onClick={() => { setGroupVote(null); setGroupVotePromptIndex(index => (index + 1) % groupVotePrompts.length); }}>{'LANCER LA PROCHAINE MANCHE ↗'}</button>
+            </div>}
+          </section> : null}
+          {unlockedFeatures.includes('whispers') ? <section className="whisper-club island-place island-cave" id="feature-whispers">
+            <div className="whisper-heading">
+              <span className="event-label">BOÎTE À MURMURES · ANONYME</span>
+              <h2>Ce qu’on n’ose pas signer.</h2>
+              <p>Un compliment, une confession ou une question. Ton identité reste secrète jusqu’à ce que tout le monde ait tenté de deviner.</p>
+            </div>
+            <div className="whisper-compose">
+              <div className="whisper-kinds">
+                <button type="button" className={whisperKind === 'compliment' ? 'whisper-kind active' : 'whisper-kind'} onClick={() => setWhisperKind('compliment')}>♡ COMPLIMENT</button>
+                <button type="button" className={whisperKind === 'confession' ? 'whisper-kind active' : 'whisper-kind'} onClick={() => setWhisperKind('confession')}>◉ CONFESSION</button>
+                <button type="button" className={whisperKind === 'question' ? 'whisper-kind active' : 'whisper-kind'} onClick={() => setWhisperKind('question')}>? QUESTION</button>
+              </div>
+              <textarea value={whisperText} maxLength={260} onChange={event => setWhisperText(event.target.value)} placeholder={whisperKind === 'compliment' ? 'Quelqu’un ici mérite de l’entendre…' : whisperKind === 'confession' ? 'Un secret que tu peux enfin déposer…' : 'Une question que tu aimerais poser sans signer…'} />
+              <div className="whisper-compose-foot"><span>{whisperText.length}/260 · anonyme</span><button type="button" className="whisper-send" disabled={whisperBusy || whisperText.trim().length < 3} onClick={() => void sendWhisper()}>{whisperBusy ? 'ENVOI…' : 'DÉPOSER LE MOT ✦'}</button></div>
+            </div>
+            <div className="whisper-list">
+              {whispers.filter(message => !hiddenWhispers.includes(message.id)).length === 0 ? <div className="whisper-muted">La boîte est vide. Quelqu’un osera peut-être commencer…</div> : whispers.filter(message => !hiddenWhispers.includes(message.id)).map(message => (
+                <article className="whisper-slip" key={message.id}>
+                  <div className="whisper-slip-top"><span>{message.kind === 'compliment' ? '♡ MOT DOUX' : message.kind === 'confession' ? '◉ CONFESSION' : '? QUESTION ANONYME'}</span><button type="button" className="whisper-skip" onClick={() => setHiddenWhispers(items => [...items, message.id])}>PASSER ×</button></div>
+                  <p>{message.text}</p>
+                  <div className="whisper-guess-meta"><span>{message.guessCount}/{message.totalGuessers} intuitions</span><span>{message.isMine ? 'TON MESSAGE' : message.authorRevealed ? 'IDENTITÉ RÉVÉLÉE' : 'AUTEUR INCONNU'}</span></div>
+                  {message.authorRevealed ? <><div className="whisper-reveal">C’était {message.authorName} ✦</div><div className="whisper-result-line">{message.results.map(result => <span key={result.userId}>{result.name} · {result.count}</span>)}</div></> : message.isMine ? <div className="whisper-reveal">Ton identité est encore dans l’ombre. Laisse le groupe mener l’enquête.</div> : message.myGuessTargetId ? <div className="whisper-reveal">Ton intuition est scellée. Attends les autres.</div> : <div className="whisper-choices">{roomData.members.filter(member => member.userId !== user?.userId).map(member => <button type="button" key={member.userId} disabled={whisperBusy} onClick={() => void guessWhisper(message.id, member.userId)}>{member.name} ?</button>)}</div>}
+                </article>
+              ))}
+            </div>
+          </section> : null}
+          </>}
+          {activeIslandPage === 'links' && <>
+          {!unlockedFeatures.includes('bonds') && !unlockedFeatures.includes('duos') && <div className="island-page-empty"><span>♡</span><h2>Les liens attendent leur éveil</h2><p>Continue à jouer pour découvrir la bibliothèque et le jardin secret.</p></div>}
+          {unlockedFeatures.includes('bonds') && <div id="feature-grimoire"><Grimoire roomId={roomData.room.id} members={roomData.members} currentUserId={user.userId} lettersUnlocked={unlockedFeatures.includes('letters')} /></div>}
+          {unlockedFeatures.includes('duos') ? <div id="feature-duos">{secretMission && <section className={'secret-mission-card' + (secretMission.completed ? ' mission-complete' : '')}>
+            <div className="mission-seal"><LockKeyhole size={19} /></div>
+            <div className="mission-copy">
+              <span className="event-label">TON CONTRAT SECRET · PERSONNE D’AUTRE NE LE VOIT</span>
+              <h3>{secretMission.completed ? 'Mission accomplie ✦' : 'Une mission pour toi.'}</h3>
+              <p>{secretMission.text}</p>
+              <small>{secretMission.completed ? 'Tu as gardé ton secret jusqu’au bout.' : 'Joue-la discrètement pendant la soirée. Tu peux aussi la laisser de côté.'}</small>
+            </div>
+            {!secretMission.completed && <button type="button" className="mission-done" onClick={completeSecretMission} disabled={missionBusy}>{missionBusy ? '...' : 'MISSION FAITE ✓'}</button>}
+            {secretMission.completed && <span className="mission-stamp">VALIDÉE</span>}
+          </section>}
+          {secretRole && <section className={'secret-role-card' + (secretRole.completed ? ' role-complete' : '')}>
+            <div className="secret-role-top"><span>RÔLE SECRET</span><span>♜</span></div>
+            <div className="secret-role-mark">RÔLE CONFIDENTIEL · TOI SEUL(E)</div>
+            <h3>{secretRole.title}</h3>
+            <p>{secretRole.text}</p>
+            <div className="secret-role-bottom">{secretRole.completed ? <strong>RÔLE ACCOMPLI ✦</strong> : <><small>Joue ton personnage sans révéler ton objectif.</small><button type="button" onClick={completeSecretRole} disabled={roleBusy}>{roleBusy ? '...' : 'OBJECTIF RÉUSSI ✓'}</button></>}</div>
+          </section>}
+          {roomData.members.length >= 2 && <section className="duo-club island-place island-garden">
+            <div className="duo-side-note">TIRAGE SECRET</div>
+            <div className="duo-heading">
+              <span className="event-label">LES DUOS DU DESTIN</span>
+              <h3>Deux personnes. Un secret commun.</h3>
+              <p>Le hasard vous associe. Chaque binôme reçoit sa propre mission, invisible aux autres.</p>
+            </div>
+            {!duoChallenge?.assignment && <div className="duo-empty">
+              <span className="duo-orbit">↗</span><p>Personne ne sait encore avec qui il fera équipe.</p>
+              <button type="button" onClick={() => void startDuoChallenge()} disabled={duoBusy}>MÉLANGER LES CARTES ✦</button>
+            </div>}
+            {duoChallenge?.assignment && <div className="duo-ticket">
+              <div className="duo-ticket-top"><span>TON BINÔME</span><span>{duoChallenge.assignment.partnerId ? '♧ DUO SECRET' : '✳ CARTE SOLO'}</span></div>
+              <div className="duo-partner">{duoChallenge.assignment.partnerName}</div>
+              <p>{duoChallenge.assignment.missionText}</p>
+              <div className="duo-status"><span>{duoChallenge.assignment.completed ? '✓ TA PART EST VALIDÉE' : 'MISSION À ACCOMPLIR'}</span><span>{duoChallenge.partnerCompleted ? 'PARTENAIRE OK' : 'PARTENAIRE EN MISSION'}</span></div>
+              {!duoChallenge.assignment.completed && <button type="button" className="duo-complete" onClick={() => void completeDuoChallenge()} disabled={duoBusy}>MISSION RÉUSSIE ✓</button>}
+              {duoChallenge.assignment.completed && !duoChallenge.roundComplete && <div className="duo-waiting">Le prochain tirage attend que tout le cercle ait terminé.</div>}
+              {duoChallenge.roundComplete && <button type="button" className="duo-next" onClick={() => void startDuoChallenge()} disabled={duoBusy}>{duoBusy ? 'MÉLANGE…' : 'NOUVEAU TIRAGE ↗'}</button>}
+            </div>}
+            <div className="duo-foot">{duoChallenge ? duoChallenge.completedCount + '/' + duoChallenge.totalMembers + ' missions validées dans le cercle' : 'Les binômes ne sont pas affichés publiquement.'}</div>
+          </section>}</div> : null}
+          </>}
+          {activeIslandPage === 'play' && <>
+          <div className="speaker-picker">
+            <div className="speaker-copy">
+              <span className="event-label">TOUR DE PAROLE</span>
+              <strong>{nextSpeaker ? 'À toi, ' + nextSpeaker + ' ✦' : 'Qui ouvre le bal ?'}</strong>
+              <p>{nextSpeaker ? 'Le groupe t’écoute. Tu peux répondre, passer ou choisir quelqu’un d’autre.' : 'Le tirage favorise les personnes qui ont le moins participé.'}</p>
+              <div className="speaker-stats">
+                {roomData.members.map(member => {
+                  const count = roomData.posts.filter(post => post.userId === member.userId).length;
+                  return <span key={member.userId} className={nextSpeakerId === member.userId ? 'speaker-stat is-current' : 'speaker-stat'}>{member.name}<b>{count}</b></span>;
+                })}
+              </div>
+            </div>
+            <div className="speaker-actions">
+              <button type="button" onClick={chooseNextSpeaker}>{nextSpeaker ? 'AU SUIVANT' : 'TIRER AU SORT'} ✧</button>
+              {nextSpeaker && <><button type="button" className="speaker-done" onClick={() => { setNextSpeaker(''); setNextSpeakerId(''); setNotice('Tour terminé. Le prochain tirage favorisera les moins entendus.'); }}>C’EST FAIT ✓</button><button type="button" className="speaker-pass" onClick={() => { setNextSpeaker(''); setNextSpeakerId(''); setNotice('Tour passé, sans publication. Le prochain tirage continue la rotation.'); }}>JE PASSE ↗</button></>}
+            </div>
+          </div>
+          <section className={'mood-director mood-' + moodProfile.accent}>
+            <div className="mood-orbit" aria-hidden="true">✳</div>
+            <div className="mood-heading">
+              <span className="event-label">AMBIANCE DU GROUPE · {answeredCount} MOMENT{answeredCount === 1 ? '' : 'S'}</span>
+              <h3>{moodProfile.name}</h3>
+              <p>{moodProfile.note}</p>
+            </div>
+            <div className="mood-suggestions">
+              {moodProfile.ideas.map((idea, index) => (
+                <button type="button" key={idea.label} className={'mood-idea mood-idea-' + index} onClick={() => {
+                  setSpecialCard({ label: idea.label.toUpperCase(), kind: idea.kind, text: idea.text });
+                  setEventMode(false);
+                  setKind(idea.kind);
+                  setDeckIndex(0);
+                  setAnswer('');
+                  setSelectedVote('');
+                  setRevealPrompt(true);
+                  if (soundEnabled) playSound('unlock');
+                }}>
+                  <span>{index === 0 ? '✦ PROPOSITION DU GROUPE' : '↗ AUTRE PISTE'}</span>
+                  <strong>{idea.label}</strong>
+                  <small>{idea.kind === 'photo' ? 'Défi photo' : idea.kind === 'vote' ? 'Vote collectif' : idea.kind === 'dilemma' ? 'Dilemme' : 'Question'}</small>
+                </button>
+              ))}
+            </div>
+          </section>
+          <div className="game-panel island-place island-plaza" id="game-panel">
+            <div className="special-draw-bar">
+              <div><span className="event-label">CARTES SURPRISE</span><strong>Changer les règles un instant</strong><small>Une carte spéciale remplace temporairement la carte habituelle.</small></div>
+              <button type="button" onClick={() => { const card = specialCards[specialCardIndex % specialCards.length]; setSpecialCard(card); setSpecialCardIndex(index => index + 1); setEventMode(false); setKind(card.kind); setDeckIndex(0); setAnswer(''); setSelectedVote(''); setRevealPrompt(true); if (soundEnabled) playSound('reveal'); }}>PIOCHER ✦</button>
+            </div>
+            {specialCard && !eventMode && <div className="special-card-tag"><span>✦ CARTE SPÉCIALE · {specialCard.label}</span><button type="button" onClick={() => { setSpecialCard(null); setRevealPrompt(false); setAnswer(''); }}>RETOUR AU PAQUET CLASSIQUE</button></div>}
+            <div className="event-ribbon">
+              <div>
+                <span className="event-label">MINI-PARCOURS · FACULTATIF</span>
+                <h3>{eventMode ? eventCards[eventStep].label : 'Le rituel en quatre actes'}</h3>
+                <p>{eventMode ? eventCards[eventStep].text : 'Quatre cartes enchaînées pour structurer la soirée. Vous pouvez l’ignorer.'}</p>
+              </div>
+              <button className="event-launch" onClick={() => {
+                setEventMode(true);
+                setSpecialCard(null);
+                if (soundEnabled) playSound('unlock');
+                setKind(eventCards[eventStep].kind);
+                setDeckIndex(eventStep);
+                setRevealPrompt(true);
+                setAnswer('');
+              }}>{eventMode ? 'JOUER CET ACTE' : 'LANCER'} <ArrowUpRight size={16}/></button>
+              {eventMode && <div className="event-steps">
+                {eventCards.map((card,index)=><button key={card.label} className={index===eventStep?'event-step active':'event-step'} onClick={()=>{setEventStep(index);setKind(card.kind);setDeckIndex(index);setRevealPrompt(true);setAnswer('')}}><span>{String(index+1).padStart(2,'0')}</span>{card.label}</button>)}
+                <button className="event-step next-step" onClick={()=>{setEventStep((eventStep+1)%eventCards.length);setKind(eventCards[(eventStep+1)%eventCards.length].kind);setDeckIndex((eventStep+1)%eventCards.length);setRevealPrompt(true);setAnswer('')}}>ACTE SUIVANT ↗</button>
+                <button className="event-step" onClick={()=>{setEventMode(false);setEventStep(0);setDeckIndex(0);setRevealPrompt(false);setAnswer('');setNotice('Le rituel est terminé. À vous de poursuivre la soirée ✦')}}>TERMINER LE RITUEL ✓</button>
+              </div>}
+            </div>
+            <div className="panel-kicker">
+              <Sparkles size={15} /> LE JEU PRINCIPAL · CHOISISSEZ UNE CARTE
+            </div>
+            <div className="intensity-selector" aria-label="Intensité des cartes">
+              <button className={intensity==='mix'?'intensity-active':''} onClick={()=>{setIntensity('mix');setDeckIndex(0);setAnswer('');setSelectedVote('');setRevealPrompt(false);if(soundEnabled)playSound('tap');}}>Mélange ✦</button>
+              <button className={intensity==='deep'?'intensity-active':''} onClick={()=>{setIntensity('deep');setDeckIndex(0);setAnswer('');setSelectedVote('');setRevealPrompt(false);if(soundEnabled)playSound('tap');}}>À cœur ouvert ♡</button>
+              <button className={intensity==='spicy'?'intensity-active':''} onClick={()=>{setIntensity('spicy');setDeckIndex(0);setAnswer('');setSelectedVote('');setRevealPrompt(false);}}>Spicy 🔥</button>
+            </div>
+            <div className="club-category-grid room-mode-grid">
+              {[
+                {id:'question',label:'Questions',icon:MessageCircle},
+                {id:'dilemma',label:'Dilemmes',icon:HelpCircle},
+                {id:'photo',label:'Défis photo',icon:Camera},
+                {id:'vote',label:'Votes',icon:Crown},
+              ].map((category,index) => {
+                const Icon = category.icon;
+                return <button key={category.id} type="button" className={'club-category room-mode-tile room-mode-'+category.id+(kind===category.id?' mode-selected':'')} onClick={() => {setSpecialCard(null);setKind(category.id);setDeckIndex(0);setAnswer('');setRevealPrompt(false);setSelectedVote('');if(soundEnabled)playSound('tap');}}>
+                  <span className="tile-art"><Icon size={category.id==='question'?43:category.id==='dilemma'?42:category.id==='photo'?43:38}/></span>
+                  <strong>{category.label}</strong><b><ArrowUpRight size={16}/></b>
+                </button>;
+              })}
+            </div>
+            <button
+              type="button"
+              key={kind + '-' + deckIndex + '-' + currentPrompt}
+              className={'prompt-card prompt-kind-' + kind + (revealPrompt ? ' prompt-revealed' : ' prompt-hidden')}
+              onClick={() => { setRevealPrompt(value => !value); if (soundEnabled) playSound(revealPrompt ? 'tap' : 'unlock'); }}
+              aria-expanded={revealPrompt}
+            >
+              <div className="prompt-meta">
+                <span>{specialCard && !eventMode ? 'CARTE SPÉCIALE' : 'CARTE ' + String(deckIndex + 1).padStart(2, '0')}</span>
+                <span>
+                  {kind === 'photo'
+                    ? 'DÉFI À RÉALISER'
+                    : 'À PARTAGER AU GROUPE'}
+                </span>
+              </div>
+              {revealPrompt ? (
+                <h2 key={kind + '-' + deckIndex + '-' + currentPrompt} className="prompt-question">
+                  {currentPrompt}
+                </h2>
+              ) : (
+                <div className="sealed-prompt">
+                  <span className="sealed-symbol">✳</span>
+                  <h2>Une question t’attend.</h2>
+                  <span className="sealed-caption">TOUCHE POUR DÉCOUVRIR</span>
+                </div>
+              )}
+              {revealPrompt && kind === 'vote' && (
+                <div className="vote-choices" onClick={event => event.stopPropagation()}>
+                  {roomData.members.map(member => (
+                    <button type="button" key={member.userId}
+                      className={selectedVote === member.userId ? 'vote-choice selected' : 'vote-choice'}
+                      onClick={() => { setSelectedVote(member.userId); setAnswer(member.name); }}>
+                      <span>{member.name.slice(0, 1).toUpperCase()}</span>{member.name}
+                      {selectedVote === member.userId && <Check size={15} />}
+                    </button>
+                  ))}
+                  <p className="prompt-hint">Choisis une personne. Le résultat apparaîtra dans le carnet.</p>
+                </div>
+              )}
+              {revealPrompt && kind === 'photo' && (
+                <div className="photo-action" onClick={event => event.stopPropagation()}>
+                  <p className="prompt-hint">Réalise le défi et ajoute directement ta photo au carnet partagé.</p>
+                  <label className="photo-upload-button">
+                    <Camera size={17} /> {photoBusy ? 'ENVOI EN COURS…' : 'CHOISIR UNE PHOTO'}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadPhoto} disabled={photoBusy} />
+                  </label>
+                </div>
+              )}
+              <span className="next-prompt">
+                {revealPrompt ? 'TOUCHE POUR REFERMER LA CARTE' : 'LAISSE-TOI SURPRENDRE'}
+              </span>
+            </button>
+            <div className="card-actions">
+              <button type="button" className="skip-card" onClick={() => {
+                setDeckIndex(index => index + 1);
+                if (soundEnabled) playSound('tap');
+                setSpecialCard(null);
+                setAnswer('');
+                setSelectedVote('');
+                setRevealPrompt(false);
+              }}>
+                <RefreshCw size={15} /> Passer cette carte
+              </button>
+              <span>{specialCard && !eventMode ? '✦ SURPRISE' : String((deckIndex % currentDeck.length) + 1).padStart(2, '0') + ' / ' + String(currentDeck.length).padStart(2, '0')}</span>
+            </div>
+            {revealPrompt && <form className="answer-form answer-form-enter" onSubmit={submitAnswer}>
+              <label htmlFor="answer">TA RÉPONSE</label>
+              <textarea
+                id="answer"
+                value={answer}
+                onChange={event => setAnswer(event.target.value)}
+                readOnly={kind === 'vote'}
+                placeholder={
+                  kind === 'vote'
+                    ? 'Je vote pour…'
+                    : kind === 'photo'
+                      ? 'Mon défi / ma photo…'
+                      : 'Écris ce que tu as envie de partager…'
+                }
+                maxLength={1200}
+              />
+              <button
+                className="primary-button"
+                disabled={busy || (kind === 'vote' ? !selectedVote : !answer.trim())}
+              >
+                <Send size={17} /> {busy ? 'ENVOI EN COURS…' : 'Envoyer au groupe'}
+              </button>
+            </form>}
+          </div>
+          {roomData.posts.length >= Math.max(3, roomData.members.length * 2) && <section className="secret-unlock">
+            <div className="secret-unlock-stamp">✦</div>
+            <div className="eyebrow">LE COFFRE DU CERCLE EST OUVERT</div>
+            <h3>Un secret collectif.</h3>
+            <p>Vous avez assez partagé pour ouvrir une carte bonus. À vous de décider si vous la jouez.</p>
+            <button className="secret-unlock-button" onClick={() => setSecretReveal(value => !value)}>{secretReveal ? 'REFERMER LE SECRET' : 'OUVRIR LA CARTE BONUS ✧'}</button>
+            {secretReveal && <div className="secret-unlock-card"><span>CARTE BONUS · SANS OBLIGATION</span><h4>Quel moment de cette soirée aimerais-tu que chacun garde en mémoire dans un an ?</h4><p>Chacun peut répondre, passer, ou simplement écouter.</p></div>}
+          </section>}
+          <section className="group-progress">
+            <div className="progress-head"><span>VOTRE HISTOIRE EN TRAIN DE S’ÉCRIRE</span><strong>{progressValue}%</strong></div>
+            <div className="progress-track"><div className="progress-fill" style={{width:progressValue+'%'}}/></div>
+            <p>{answeredCount} moment{answeredCount===1?'':'s'} partagé{answeredCount===1?'':'s'} · prochaine surprise à {nextMilestone} moments</p>
+            <div className="progress-milestones"><span className={answeredCount>=3?'unlocked':''}>03 · PREMIÈRE ÉTINCELLE</span><span className={answeredCount>=6?'unlocked':''}>06 · LE CERCLE S’OUVRE</span><span className={answeredCount>=12?'unlocked':''}>12 · LÉGENDE DU GROUPE</span></div>
+            <div className="unlock-events">
+              {milestoneRewards.map(reward => {
+                const unlocked = answeredCount >= reward.at;
+                return <article className={'unlock-event ' + (unlocked ? 'is-unlocked' : 'is-locked')} key={reward.at}>
+                  <span className="unlock-event-number">{String(reward.at).padStart(2, '0')}</span>
+                  <div className="unlock-event-copy"><strong>{reward.title}</strong><small>{reward.subtitle}</small></div>
+                  <button type="button" disabled={!unlocked} onClick={() => { setSpecialCard(reward.card); setEventMode(false); setKind(reward.card.kind); setDeckIndex(0); setAnswer(''); setSelectedVote(''); setRevealPrompt(true); if (soundEnabled) playSound('unlock'); }}> {unlocked ? 'JOUER ✦' : 'VERROUILLÉ'} </button>
+                </article>;
+              })}
+            </div>
+          </section>
+          {latestVotePost && Object.keys(voteTallies).length > 0 && <section className="reveal-board">
+            <div className="eyebrow">RÉSULTAT DU DERNIER VOTE · {Object.values(voteTallies).reduce((sum, count) => sum + count, 0)} PARTICIPATION{Object.values(voteTallies).reduce((sum, count) => sum + count, 0) > 1 ? 'S' : ''}</div>
+            <h3>{latestVotePost.prompt}</h3>
+            <p className="vote-result-note">Chaque question possède son propre classement : les anciens votes ne sont pas mélangés.</p>
+            {Object.entries(voteTallies).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([key,count])=><div className="tally-row" key={key}><span>{key.startsWith('member:') ? roomData.members.find(member => member.userId === key.slice(7))?.name || 'Membre' : key.slice(7)}</span><div className="tally-track"><div className="tally-fill" style={{width:(count/highestVoteCount*100)+'%'}}/></div><strong>{count}</strong></div>)}
+          </section>}
+          </>}
+          {activeIslandPage === 'memories' && <>
+          <section className="feed-section island-place island-archive" id="feed-section">
+            <div className="section-title">
+              <div>
+                <div className="eyebrow">LE CARNET DU GROUPE</div>
+                <h2>Ce qui se raconte</h2>
+              </div>
+              <span className="feed-count">{roomData.posts.length}</span>
+            </div>
+            {roomData.posts.length === 0 ? (
+              <div className="empty-feed">
+                <div className="empty-icon">
+                  <Heart size={22} />
+                </div>
+                <h3>La première page est à vous.</h3>
+                <p>Réponds à une carte pour lancer la conversation.</p>
+              </div>
+            ) : (
+              <>
+                <div className="feed-filter-row" aria-label="Filtres du carnet">
+                  <div className="feed-filter-chips" role="group" aria-label="Filtrer par activité">
+                    {[{ id: 'all', label: 'Tout' }, ...categories.map(item => ({ id: item.id, label: item.label }))].map(filter => <button key={filter.id} type="button" className={'feed-filter-chip' + (feedFilter === filter.id ? ' is-active' : '')} aria-pressed={feedFilter === filter.id} onClick={() => setFeedFilter(filter.id)}>{filter.label}</button>)}
+                  </div>
+                  <select className="feed-author-filter" aria-label="Filtrer par membre" value={feedAuthorFilter} onChange={event => setFeedAuthorFilter(event.target.value)}>
+                    <option value="all">Tout le cercle</option>
+                    {roomData.members.map(member => <option key={member.userId} value={member.userId}>{member.name}</option>)}
+                  </select>
+                </div>
+                <label className="feed-search-row">
+                  <span>⌕</span>
+                  <input type="search" value={feedSearch} onChange={event => setFeedSearch(event.target.value)} placeholder="Retrouver un mot, une réponse, un prénom…" aria-label="Rechercher dans le carnet" />
+                  {feedSearch && <button type="button" onClick={() => setFeedSearch('')} aria-label="Effacer la recherche">×</button>}
+                </label>
+                <div className="feed-order-row"><label htmlFor="feed-order">ORDRE DES SOUVENIRS</label><select id="feed-order" className="feed-order-select" value={feedOrder} onChange={event => setFeedOrder(event.target.value)}><option value="newest">Plus récents d’abord</option><option value="oldest">Plus anciens d’abord</option></select></div>
+                <div className="feed-filter-summary">{[...roomData.posts].filter(post => (feedFilter === 'all' || post.kind === feedFilter) && (feedAuthorFilter === 'all' || post.userId === feedAuthorFilter) && (!feedSearch.trim() || (post.name + ' ' + post.prompt + ' ' + post.answer).toLocaleLowerCase('fr').includes(feedSearch.trim().toLocaleLowerCase('fr')))).length} moment(s) affiché(s) sur {roomData.posts.length}</div>
+                {[...roomData.posts].filter(post => (feedFilter === 'all' || post.kind === feedFilter) && (feedAuthorFilter === 'all' || post.userId === feedAuthorFilter) && (!feedSearch.trim() || (post.name + ' ' + post.prompt + ' ' + post.answer).toLocaleLowerCase('fr').includes(feedSearch.trim().toLocaleLowerCase('fr')))).length === 0 ? (
+                  <div className="feed-filter-empty">Aucun moment ne correspond à cette recherche. <button type="button" onClick={() => { setFeedFilter('all'); setFeedAuthorFilter('all'); setFeedSearch(''); }}>Tout afficher</button></div>
+                ) : <div className="feed-list">
+                {[...roomData.posts].sort((a, b) => feedOrder === 'oldest' ? a.createdAt - b.createdAt : b.createdAt - a.createdAt).filter(post => (feedFilter === 'all' || post.kind === feedFilter) && (feedAuthorFilter === 'all' || post.userId === feedAuthorFilter) && (!feedSearch.trim() || (post.name + ' ' + post.prompt + ' ' + post.answer).toLocaleLowerCase('fr').includes(feedSearch.trim().toLocaleLowerCase('fr')))).map(post => (
+                  <article className={'feed-card' + (Date.now() - post.createdAt < 45000 ? ' feed-card-fresh' : '')} key={post.id}>
+                    <div className="feed-card-top">
+                      <span className="feed-author">{post.name}</span>
+                      {Date.now() - post.createdAt < 45000 && <span className="feed-fresh-badge">✦ À L’INSTANT</span>}
+                      <span className="feed-kind">
+                        {categories.find(item => item.id === post.kind)
+                          ?.label || 'Réponse'}
+                      </span>
+                    </div>
+                    <p className="feed-question">{post.prompt}</p>
+                    {post.answer.startsWith('PHOTO:') ? (
+                      photoUrls[post.id] ? <img className="feed-photo" src={photoUrls[post.id]} alt="Photo du défi partagé" /> : <p className="feed-answer">Photo partagée · chargement…</p>
+                    ) : <p className="feed-answer">{post.answer}</p>}
+                    <div className="feed-reactions" aria-label="Réactions du groupe">
+                      {['❤️', '😂', '✨', '🥹', '🔥'].map(emoji => {
+                        const matching = (roomData.reactions || []).filter(reaction => reaction.postId === post.id && reaction.emoji === emoji);
+                        const mine = matching.some(reaction => reaction.userId === user?.userId);
+                        const names = matching.map(reaction => reaction.name).join(', ');
+                        return <div className="feed-reaction-item" key={emoji}><button type="button" className={'feed-reaction' + (mine ? ' is-mine' : '')} title={names ? emoji + ' · ' + names : emoji} disabled={reactionBusyPostId === post.id} aria-pressed={mine} aria-label={emoji + ' : ' + matching.length + ' réaction(s)' + (names ? ' de ' + names : '')} onClick={() => void togglePostReaction(post.id, emoji)}>{emoji}{matching.length > 0 && <span>{matching.length}</span>}</button>{names && <small className="feed-reaction-names">{names}</small>}</div>;
+                      })}
+                    </div>
+                    <div className="feed-card-actions">
+                      <button className="feed-copy-button" type="button" onClick={() => void copyPostToClipboard(post)}>{copiedPostId === post.id ? '✓ COPIÉ' : '↗ COPIER LE SOUVENIR'}</button>
+                      {unlockedFeatures.includes('museum') && <button className={'museum-save-button' + (museum.some(item => item.sourcePostId === post.id) ? ' is-saved' : '')} type="button" disabled={museumBusy || museum.some(item => item.sourcePostId === post.id)} onClick={() => void savePostToMuseum(post)}>{museum.some(item => item.sourcePostId === post.id) ? '✦ CONSERVÉ AU MUSÉE' : '＋ GARDER CE MOMENT'}</button>}
+                    </div>
+                    <div className="feed-comments">
+                      <button type="button" className="feed-comments-toggle" aria-expanded={commentOpenPostId === post.id} onClick={() => setCommentOpenPostId(current => current === post.id ? '' : post.id)}>
+                        ◌ RÉPONDRE · {(roomData.comments || []).filter(comment => comment.postId === post.id).length}
+                      </button>
+                      {commentOpenPostId === post.id && <div className="feed-comment-panel">
+                        {(roomData.comments || []).filter(comment => comment.postId === post.id).length === 0 ? <p className="feed-comment-empty">La conversation commence ici. Laisse le premier mot.</p> : (roomData.comments || []).filter(comment => comment.postId === post.id).map(comment => <article className="feed-comment" key={comment.id}><div><strong>{comment.name}</strong><small>{new Date(comment.createdAt).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></div><p>{comment.text}</p>{comment.userId === user?.userId && <button type="button" className="feed-comment-delete" disabled={commentDeleteBusyId === comment.id} onClick={() => void deletePostComment(comment.id)} aria-label="Supprimer ma réponse">{commentDeleteBusyId === comment.id ? 'RETRAIT…' : 'RETIRER MA RÉPONSE'}</button>}</article>)}
+                        <form className="feed-comment-form" onSubmit={event => { event.preventDefault(); void submitPostComment(post.id); }}>
+                          <textarea rows={2} maxLength={280} value={commentDrafts[post.id] || ''} onChange={event => setCommentDrafts(current => ({ ...current, [post.id]: event.target.value }))} placeholder="Répondre avec bienveillance…" aria-label="Écrire une réponse à cette publication" />
+                          <div><small>{(commentDrafts[post.id] || '').length}/280</small><button type="submit" disabled={commentBusyPostId === post.id || !(commentDrafts[post.id] || '').trim()}>{commentBusyPostId === post.id ? 'ENVOI…' : 'ENVOYER ↗'}</button></div>
+                        </form>
+                      </div>}
+                    </div>
+                  </article>
+                ))}
+                </div>}
+              </>
+            )}
+            <button className="recap-toggle" onClick={()=>setShowRecap(value=>!value)}>{showRecap?'FERMER LE RÉCAP':'✦ DÉCOUVRIR LE RÉCAP DU GROUPE'}</button>
+            {unlockedFeatures.includes('museum') && <button className="recap-toggle museum-open-toggle" id="feature-museum" type="button" onClick={() => { const opening = !showMuseum; setShowMuseum(opening); if (opening && roomData) api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/museum').then(response => setMuseum(response.data.memories as MuseumMemory[])).catch(() => setNotice('Le musée ne peut pas être chargé pour le moment.')); }}>{showMuseum ? 'FERMER LE MUSÉE' : '✧ OUVRIR LE MUSÉE DES SOUVENIRS · ' + museum.length}</button>}
+            {showMuseum && unlockedFeatures.includes('museum') && <div className="museum-panel">
+              <div className="museum-heading"><div><span>LES TRACES DE VOTRE PASSAGE</span><h3>Le musée des souvenirs</h3><p>Les moments que vous choisissez de garder, ensemble.</p></div><strong>{museum.length.toString().padStart(2, '0')}</strong></div>
+              <div className="museum-note-form"><textarea value={museumNote} onChange={event => setMuseumNote(event.target.value)} maxLength={500} placeholder="Une phrase à relire dans quelques mois…" aria-label="Écrire une note souvenir"/><button type="button" disabled={museumBusy || museumNote.trim().length < 3} onClick={() => void saveMuseumNote()}>{museumBusy ? '…' : 'GLISSER DANS LE MUSÉE ✦'}</button></div>
+              {museum.length === 0 ? <div className="museum-empty">Le musée est encore vide. Gardez un moment du carnet ou écrivez votre première note.</div> : <div className="museum-grid">{museum.map(memory => <article className={'museum-memory museum-' + memory.kind} key={memory.id}><div className="museum-memory-top"><span>{memory.kind === 'note' ? '✎ NOTE DU CERCLE' : categories.find(item => item.id === memory.kind)?.label.toUpperCase() || 'MOMENT'}</span>{memory.userId === user?.userId && <button type="button" onClick={() => void removeMuseumMemory(memory.id)} aria-label="Retirer ce souvenir">×</button>}</div><h4>{memory.title}</h4>{memory.photoPath && memory.sourcePostId && photoUrls[memory.sourcePostId] ? <img src={photoUrls[memory.sourcePostId]} alt="Photo conservée dans le musée"/> : <p>{memory.text}</p>}<small>Gardé par {memory.name} · {new Date(memory.createdAt).toLocaleDateString('fr-FR')}</small></article>)}</div>}
+            </div>}
+            {showRecap && <div className="recap-panel">
+              <div className="eyebrow">VOTRE PETIT BILAN</div>
+              <h3>{roomData.room.title}</h3>
+              <div className="recap-stats"><div><strong>{roomData.members.length}</strong><span>personnes</span></div><div><strong>{roomData.posts.length}</strong><span>moments</span></div><div><strong>{progressValue}%</strong><span>progression</span></div></div>
+              <p>Les sujets abordés : {Array.from(new Set(roomData.posts.map(post=>post.kind))).map(k=>categories.find(c=>c.id===k)?.label||k).join(' · ')||'La première page est encore à écrire.'}</p>
+              {Object.entries(voteTallies).length>0&&<p><strong>Dernier vote — prénom en tête :</strong> {(() => { const key = Object.entries(voteTallies).sort((a,b)=>b[1]-a[1])[0][0]; return key.startsWith('member:') ? roomData.members.find(member => member.userId === key.slice(7))?.name || 'Membre' : key.slice(7); })()}</p>}
+            </div>}
+          </section>
+          </>}
+        </section>
+      ) : (
+        <section className="home-screen club-secret">
+          <div className="club-top">
+            <div className="club-group-stamp"><Users size={21} /></div>
+            <div className="sound-console home-sound-console"><button className="home-sound-toggle" type="button" onClick={toggleSound} aria-label={soundEnabled ? 'Désactiver les sons' : 'Activer les sons'}>{soundEnabled ? <Volume2 size={17}/> : <VolumeX size={17}/>}<span>{soundEnabled ? 'SON' : 'MUET'}</span></button><label className="ambience-control"><Music size={13}/><input aria-label="Volume de la musique d'ambiance" type="range" min="0" max="100" value={ambienceVolume} onChange={event => changeAmbienceVolume(Number(event.target.value))}/><b>{ambienceVolume}</b></label><label className="effects-control" title="Volume des effets sonores"><Sparkles size={12}/><input aria-label="Volume des effets sonores" type="range" min="0" max="100" value={effectVolume} onChange={event => changeEffectVolume(Number(event.target.value))}/><b>{effectVolume}</b></label></div>
+            <div className="club-player">
+              <button className="club-profile" onClick={() => setShowProfile(true)} aria-label="Ouvrir mon profil">
+                <span>{(pseudo || user.name || 'M').slice(0, 1).toUpperCase()}</span><i />
+              </button>
+              <button className="club-player-name" onClick={() => setShowProfile(true)}><Crown size={17}/><strong>{pseudo || user.name || 'Aventurier'}</strong><small>TON CERCLE T’ATTEND</small></button>
+            </div>
+          </div>
+          <div className="storybook-scene" aria-hidden="true"><svg viewBox="0 0 900 640"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#160c30"/><stop offset="1" stopColor="#e4a5cc"/></linearGradient><radialGradient id="m"><stop stopColor="#fff6df"/><stop offset="1" stopColor="#b763d0"/></radialGradient><linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#9c71b2"/><stop offset="1" stopColor="#1d1733"/></linearGradient></defs><rect width="900" height="640" fill="url(#s)"/><circle cx="710" cy="120" r="92" fill="url(#m)"/><circle cx="710" cy="120" r="112" fill="none" stroke="#f7b6ff" strokeOpacity=".4" strokeWidth="3"/><g fill="#ffe6c6"><circle cx="90" cy="95" r="3"/><circle cx="180" cy="180" r="2"/><circle cx="380" cy="70" r="3"/><circle cx="570" cy="250" r="2"/><circle cx="820" cy="320" r="3"/></g><path d="M0 420Q110 330 240 380T470 330T700 380T900 330V640H0Z" fill="#392553"/><g stroke="#a87ac1" strokeWidth="5" fill="#241637"><path d="M590 310h230l-30-45H620zM620 265V160h30v105M675 265V110h40v155M750 265V170h30v95M675 110l20-55 20 55M620 160l15-45 15 45M750 170l15-55 15 55"/><path d="M690 265v-65q30-50 60 0v65" fill="#ffb6f4"/></g><path d="M80 480Q110 380 260 370Q360 340 440 400Q480 460 450 510L390 590 260 640 140 590Z" fill="url(#r)" stroke="#c38ce0" strokeWidth="5"/><path d="M90 470Q150 370 260 380Q350 350 440 410Q340 430 250 420Q160 445 90 470" fill="#44785c"/><path d="M215 420V290Q260 210 305 290V420" fill="#eebaff" stroke="#ffdbff" strokeWidth="10"/><path d="M205 420V290Q260 180 315 290V420" fill="none" stroke="#f6a7ff" strokeWidth="13"/><path d="M110 420q-55-90 10-125 55 35 20 125zM370 415q-40-95 20-125 60 30 30 125z" fill="#1c1637"/><path d="M510 540Q600 420 710 450Q820 420 890 540L850 600 700 640 570 600Z" fill="url(#r)" stroke="#d08ce8" strokeWidth="5"/><path d="M540 530Q620 425 710 460Q810 430 870 530" fill="none" stroke="#f3c5ff" strokeWidth="8"/><path d="M650 530V430q38-65 76 0v100" fill="#ffd5ff" stroke="#f7b7ff" strokeWidth="7"/><path d="M770 540l30-100 30 100-30 55z" fill="#a95cff" stroke="#e7c2ff" strokeWidth="5"/><g fill="#ffdc87"><circle cx="420" cy="430" r="5"/><circle cx="480" cy="470" r="4"/><circle cx="560" cy="440" r="5"/></g></svg></div>
+          <header className="club-brand">
+            <div className="club-crown"><Crown size={38} strokeWidth={1.8}/></div>
+            <h1>ENTRE<br/>NOUS</h1>
+            <span className="club-star club-star-one">✦</span><span className="club-star club-star-two">✧</span>
+            <p>Un groupe. Mille possibilités.</p>
+            <span className="club-underline"/>
+          </header>
+
+          <div className="club-door-grid">
+            <button className={"club-island-card create-island-card" + (showCreate ? " island-open" : "")} type="button" aria-expanded={showCreate} onClick={() => { const opening = !showCreate; setShowCreate(opening); setShowJoin(false); if (opening) window.setTimeout(() => document.querySelector('.club-form')?.scrollIntoView({behavior:'smooth',block:'center'}), 180); }}>
+              <span className="island-art create-island-art">
+                <span className="door-glow"/>
+                <svg className="portal-landscape create-landscape" viewBox="0 0 240 210" aria-hidden="true">
+                  <defs><linearGradient id="gardenIsland" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#9bd59d"/><stop offset=".55" stopColor="#477e70"/><stop offset="1" stopColor="#233e50"/></linearGradient><linearGradient id="cottageWall" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#f7dfb2"/><stop offset="1" stopColor="#a97862"/></linearGradient></defs>
+                  <path d="M18 153Q28 118 65 116Q85 91 119 111Q156 85 183 117Q221 119 226 155L204 182Q157 201 111 190Q54 205 18 170Z" fill="url(#gardenIsland)" stroke="#b9e3b2" strokeWidth="3"/>
+                  <path d="M28 151Q62 119 94 135Q137 106 169 132Q205 128 220 154" fill="none" stroke="#d4e9a9" strokeWidth="4" opacity=".8"/>
+                  <path d="M52 143V104L77 83L103 104V143Z" fill="url(#cottageWall)" stroke="#f9e6c2" strokeWidth="2"/>
+                  <path d="M45 106L77 75L110 106Z" fill="#80556a" stroke="#f3c9a7" strokeWidth="3"/>
+                  <path d="M69 143V119Q77 107 85 119V143Z" fill="#31465a" stroke="#f8dfa9" strokeWidth="2"/>
+                  <rect x="56" y="111" width="10" height="11" rx="2" fill="#ffe9a8"/><rect x="88" y="111" width="9" height="11" rx="2" fill="#ffe9a8"/>
+                  <path d="M30 150q-12-25 0-39q15 13 0 39m0-17q-15-10-20 1q9 12 20-1M187 148q-12-24 0-38q15 13 0 38m0-17q-15-10-20 1q9 12 20-1" fill="#79b98b" stroke="#c3e3a9" strokeWidth="2"/>
+                  <path d="M118 166q22-19 44 0t39 0" fill="none" stroke="#f4d99c" strokeWidth="3" strokeLinecap="round"/>
+                  <g fill="#ffe5a6"><circle cx="37" cy="91" r="3"/><circle cx="128" cy="97" r="3"/><circle cx="205" cy="95" r="2.5"/></g>
+                </svg>
+                <svg className="portal-art-svg portal-create" viewBox="0 0 180 190" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="createStone" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#ffe5bc"/><stop offset=".45" stopColor="#c88ad9"/><stop offset="1" stopColor="#54275f"/></linearGradient>
+                    <radialGradient id="createLight"><stop stopColor="#fff8d9"/><stop offset=".42" stopColor="#ffb5f4"/><stop offset="1" stopColor="#7a36b0"/></radialGradient>
+                  </defs>
+                  <path d="M24 177V78Q24 14 90 9Q156 14 156 78V177" fill="#21132e" stroke="url(#createStone)" strokeWidth="9"/>
+                  <path d="M39 177V79Q39 28 90 24Q141 28 141 79V177" fill="url(#createLight)" stroke="#ffe5f2" strokeWidth="2"/>
+                  <path d="M53 177V82Q53 43 90 39Q127 43 127 82V177" fill="none" stroke="#fff2cb" strokeOpacity=".8" strokeWidth="2"/>
+                  <path d="M16 177H164" stroke="#f9d4ff" strokeWidth="5" strokeLinecap="round"/>
+                  <path d="M65 177Q90 144 115 177" fill="none" stroke="#fff8d9" strokeWidth="2" opacity=".8"/>
+                  <path d="M90 54l5 13 13 5-13 5-5 13-5-13-13-5 13-5z" fill="#fff9d9"/>
+                  <circle cx="43" cy="51" r="4" fill="#ffe8a8"/><circle cx="139" cy="111" r="3" fill="#ffe8a8"/>
+                  <path d="M24 100L8 90M156 100l16-10" stroke="#dba6ef" strokeWidth="3" strokeLinecap="round"/>
+                </svg>
+                <span className="door-stars">✦　·　✧</span>
+              </span>
+              <span className="island-caption"><strong>{showCreate ? "Préparer ton île" : "Créer un groupe"}</strong><small>{showCreate ? "Ton refuge prend vie" : "Une île à faire grandir ensemble"}</small><b>{showCreate ? <Check size={19}/> : <Plus size={19}/>}</b></span>
+            </button>
+            <button className={"club-door-card join-door" + (showJoin ? " portal-open" : "")} type="button" aria-expanded={showJoin} onClick={() => { const opening = !showJoin; setShowJoin(opening); setShowCreate(false); if (opening) window.setTimeout(() => document.querySelector('.club-form')?.scrollIntoView({behavior:'smooth',block:'center'}), 180); }}>
+              <span className="island-art join-island-art">
+                <span className="door-glow"/>
+                <svg className="portal-landscape join-landscape" viewBox="0 0 240 210" aria-hidden="true">
+                  <defs><linearGradient id="coastIsland" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#9fb9d0"/><stop offset=".52" stopColor="#526c91"/><stop offset="1" stopColor="#293650"/></linearGradient><linearGradient id="beaconLight" x1="0" y1="0" x2="1" y2="0"><stop stopColor="#fff2bf" stopOpacity="0"/><stop offset=".5" stopColor="#fff2bf" stopOpacity=".8"/><stop offset="1" stopColor="#fff2bf" stopOpacity="0"/></linearGradient></defs>
+                  <path d="M14 157Q38 122 72 130Q102 101 132 125Q177 99 211 139L228 172Q181 195 125 188Q61 204 14 174Z" fill="url(#coastIsland)" stroke="#b8d9e5" strokeWidth="3"/>
+                  <path d="M25 157Q65 129 97 145Q143 119 178 146Q204 137 220 158" fill="none" stroke="#d3e5dd" strokeWidth="4"/>
+                  <path d="M154 143V75L166 50L178 75V143Z" fill="#f0dfc1" stroke="#fff0d0" strokeWidth="2"/>
+                  <path d="M151 77H181L176 66H156Z" fill="#9a6f79" stroke="#f4d4b2" strokeWidth="2"/>
+                  <path d="M158 65V49H174V65Z" fill="#f6dba7" stroke="#fff0d0" strokeWidth="2"/>
+                  <path d="M155 48L166 35L177 48Z" fill="#b77c85" stroke="#f8d8b5" strokeWidth="2"/>
+                  <rect x="160" y="85" width="12" height="17" rx="5" fill="#ffe8a7"/>
+                  <path d="M166 43L220 22H238" stroke="url(#beaconLight)" strokeWidth="9" strokeLinecap="round"/>
+                  <path d="M165 48L113 29H94" stroke="url(#beaconLight)" strokeWidth="7" strokeLinecap="round" opacity=".7"/>
+                  <path d="M24 166q25-14 48 0t48 0t48 0t48 0" fill="none" stroke="#bde5ee" strokeWidth="2" opacity=".8"/>
+                  <path d="M42 147l-9-21 9-17 9 17zM204 151l-8-19 8-15 8 15z" fill="#6e9d9a" stroke="#c4e1d2" strokeWidth="2"/>
+                  <g fill="#fff0be"><circle cx="93" cy="104" r="3"/><circle cx="201" cy="91" r="2.5"/><circle cx="65" cy="115" r="2"/></g>
+                </svg>
+                <svg className="portal-art-svg portal-join" viewBox="0 0 180 190" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="joinStone" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#d8d0ff"/><stop offset=".5" stopColor="#9278d5"/><stop offset="1" stopColor="#34265f"/></linearGradient>
+                    <radialGradient id="joinLight"><stop stopColor="#f5f1ff"/><stop offset=".4" stopColor="#b6a7ff"/><stop offset="1" stopColor="#49358e"/></radialGradient>
+                  </defs>
+                  <path d="M24 177V78Q24 14 90 9Q156 14 156 78V177" fill="#1b1730" stroke="url(#joinStone)" strokeWidth="9"/>
+                  <path d="M39 177V79Q39 28 90 24Q141 28 141 79V177" fill="url(#joinLight)" stroke="#e9e2ff" strokeWidth="2"/>
+                  <path d="M53 177V82Q53 43 90 39Q127 43 127 82V177" fill="none" stroke="#fff" strokeOpacity=".7" strokeWidth="2"/>
+                  <path d="M16 177H164" stroke="#d9d0ff" strokeWidth="5" strokeLinecap="round"/>
+                  <path d="M49 136Q70 113 90 136T131 136" fill="none" stroke="#fff" strokeWidth="2" opacity=".85"/>
+                  <path d="M90 61l7 18 18 7-18 7-7 18-7-18-18-7 18-7z" fill="#fff"/>
+                  <circle cx="42" cy="112" r="4" fill="#d8ffef"/><circle cx="140" cy="54" r="3" fill="#d8ffef"/>
+                  <path d="M90 128v27m-11-11 11 11 11-11" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+                <span className="door-stars">⌁　✧　·</span>
+              </span>
+              <span className="island-caption"><strong>{showJoin ? "Cap sur le groupe" : "Rejoindre un groupe"}</strong><small>{showJoin ? "Tu approches de ton cercle" : "Un phare t’indique le chemin"}</small><b>{showJoin ? <Check size={19}/> : <ArrowUpRight size={19}/>}</b></span>
+            </button>
+          </div>
+
+          <div className="club-ready"><span>PRÊT À JOUER ?</span><i/> <ArrowUpRight size={22}/></div>
+          <button className="club-guide-trigger" type="button" onClick={() => setShowGuide(true)} aria-label="Ouvrir le grimoire"><BookOpen size={18}/><span>Tout savoir sur les activités et les règles</span><Sparkles size={16}/></button>
+
+          {showCreate && <div className="create-card journey-form club-form">
+            <div className="card-icon"><Plus size={19}/></div>
+            <div className="card-heading"><h2>Créer un groupe</h2><p>Pour ta bande, tes proches ou les gens que tu veux découvrir.</p></div>
+            <form onSubmit={createRoom}>
+              <input aria-label="Nom du salon" value={roomTitle} onChange={event => setRoomTitle(event.target.value)} placeholder="Ex. La bande du vendredi" maxLength={40} required/>
+              <input aria-label="Ton pseudo" value={pseudo} onChange={event => setPseudo(event.target.value)} placeholder="Ton pseudo dans le jeu" maxLength={24}/>
+              <button className="primary-button" disabled={busy || !roomTitle.trim()}>Créer mon groupe <ArrowUpRight size={17}/></button>
+            </form>
+          </div>}
+          {showJoin && <div className="join-card journey-form club-form">
+            <div className="card-icon muted-icon"><DoorOpen size={19}/></div>
+            <div className="card-heading"><h2>Rejoindre un groupe</h2><p>Tu as reçu un code ou un lien d’invitation ?</p></div>
+            <div className="join-line">
+              <input aria-label="Code d'invitation" value={joinCode} onChange={event => setJoinCode(event.target.value.toUpperCase())} placeholder="COLLE TON CODE" maxLength={32}/>
+              <button className="square-button" onClick={() => joinByCode(joinCode)} disabled={busy || !joinCode.trim()}><ChevronRight size={20}/></button>
+            </div>
+          </div>}
+          {pendingInvite && <div className="invite-banner club-invite"><div><strong>Tu as une invitation !</strong><p>{inviteStatus || 'Vérification du lien…'}</p></div><button className="primary-button compact" onClick={() => joinByCode(pendingInvite)} disabled={busy || inviteStatus.includes('introuvable') || inviteStatus.includes('plus disponible')}>Rejoindre <ChevronRight size={16}/></button></div>}
+
+          <section className="rooms-section club-rooms" id="club-rooms">
+            <div className="section-title"><div><div className="eyebrow">TES CONVERSATIONS</div><h2>Mes salons</h2></div><span className="feed-count">{rooms.length}</span></div>
+            {rooms.length === 0 ? <div className="empty-feed atlas-empty"><div className="empty-icon">✧</div><h3>Les eaux attendent ton premier territoire.</h3><p>Crée un salon ou rejoins celui d’un ami : une île apparaîtra ici.</p></div> : <div className="archipelago-map" aria-label="Carte de tes îles et salons"><div className="atlas-watermark">ARCHIPEL DES LIENS <span>✦</span></div><div className="atlas-island-field">{rooms.map((room, index) => { const members = room.memberCount || 1; const moments = room.interactionCount || 0; const scale = Math.min(1.22, 0.78 + members * 0.055 + moments * 0.008); const palettes = ['moss','rose','moon','amber','lagoon']; const palette = palettes[index % palettes.length]; return <button className={'atlas-island atlas-' + palette + ' atlas-growth-' + Math.min(6, Math.floor(moments / 4)) + ' atlas-size-' + Math.min(3, Math.floor(Math.max(0, members - 1) / 2))} key={room.id} type="button" onClick={() => loadRoom(room.id)} style={{'--island-scale': scale, '--island-delay': (index * 110) + 'ms'} as React.CSSProperties}><span className="island-orbit"/><svg className="island-landform" viewBox="0 0 260 176" aria-hidden="true"><ellipse cx="130" cy="137" rx="112" ry="25" className="island-shadow"/><path d="M18 105Q28 68 69 62Q88 25 128 42Q164 15 194 58Q235 63 242 103Q230 135 190 145Q147 163 101 147Q45 157 18 105Z" className="island-rock"/><path d="M30 101Q43 69 77 72Q96 37 127 53Q164 29 185 70Q222 72 230 103Q207 128 174 128Q129 143 92 127Q53 137 30 101Z" className="island-grass"/><path d="M90 79l17-35 17 35M145 82l12-24 13 24" className="island-peaks"/><path d="M73 108q22-18 43 0t44 0 37 0" className="island-path"/><g className="island-buildings"><path d="M108 94V70l18-18 18 18v24zM145 101V81l14-14 14 14v20z"/><path d="M121 94V78h10v16M155 101V86h8v15" className="island-windows"/></g><g className="island-trees"><path d="M65 94l-9-20 9-17 10 17zM194 98l-9-20 9-17 10 17zM83 119l-7-15 7-13 8 13z"/></g><g className="island-lights"><circle cx="98" cy="105" r="3"/><circle cx="179" cy="111" r="3"/><circle cx="133" cy="42" r="3"/></g>{moments >= 4 && <g className="atlas-grown-garden"><path d="M82 111q-8-13 0-22q8 9 0 22m0-6q-10-8-15-2q6 10 15 2M190 113q-8-13 0-22q8 9 0 22m0-6q-10-8-15-2q6 10 15 2" fill="#b9d99b" stroke="#e4e9b6" strokeWidth="2"/><circle cx="82" cy="88" r="3" fill="#f4d59b"/><circle cx="190" cy="90" r="3" fill="#f4d59b"/></g>}{moments >= 12 && <g className="atlas-grown-hall"><path d="M176 99V80q0-15 14-15t14 15v19" fill="none" stroke="#f0d6a0" strokeWidth="3"/><path d="M172 99h36" stroke="#f0d6a0" strokeWidth="3"/><circle cx="190" cy="64" r="3" fill="#fff0bd"/></g>}{moments >= 20 && <g className="atlas-grown-bridge"><path d="M104 117q26-29 52 0" fill="none" stroke="#d9c18d" strokeWidth="4"/></g>}{members >= 4 && <g className="atlas-grown-cottages"><path d="M45 116v-12l10-9 10 9v12zM207 119v-12l10-9 10 9v12z" fill="#66546a" stroke="#e6cb9b" strokeWidth="2"/></g>}</svg><span className="island-name">{room.title}</span><span className="island-meta"><Users size={12}/> {members} · <Sparkles size={12}/> {moments}</span><span className="island-enter">EXPLORER <ArrowUpRight size={13}/></span></button>; })}</div><div className="atlas-legend"><span><i className="legend-member"/> Taille : membres</span><span><i className="legend-moment"/> Décor : interactions</span></div></div>}
+          </section>
+
+          <nav className="club-bottom-nav" aria-label="Navigation principale">
+            <button className="active" aria-label="Accueil" title="Accueil" onClick={() => window.scrollTo({top:0,behavior:'smooth'})}><Heart size={22}/><small>Accueil</small></button>
+            <button aria-label="Mes salons" title="Mes salons" onClick={() => document.getElementById('club-rooms')?.scrollIntoView({behavior:'smooth'})}><Users size={22}/><small>Salons</small></button>
+            <button aria-label="Mon activité" title="Mon activité" onClick={() => setShowActivity(true)}><Vote size={22}/><small>Activité</small></button>
+            <button aria-label="Mon profil" title="Mon profil" onClick={() => setShowProfile(true)}><Crown size={22}/><small>Profil</small></button>
+          </nav>
+        </section>
+      )}
+
+      {showActivity && (
+        <div className="modal-backdrop" onClick={() => setShowActivity(false)}>
+          <section className="invite-modal club-guide-modal" onClick={event => event.stopPropagation()}>
+            <button className="modal-close" onClick={() => setShowActivity(false)}><X size={18}/></button>
+            <div className="modal-spark"><Vote size={24}/></div>
+            <div className="eyebrow">RACCOURCIS</div>
+            <h2>Où veux-tu aller ?</h2>
+            <p>Ce menu sert uniquement à naviguer. Tes salons et ton profil restent accessibles ailleurs.</p>
+            <div className="activity-actions"><button type="button" onClick={() => { setShowActivity(false); window.setTimeout(() => document.getElementById('club-rooms')?.scrollIntoView({behavior:'smooth',block:'start'}), 120); }}>✦ Mes salons · {rooms.length}</button><button type="button" onClick={() => { setShowActivity(false); setShowGuide(true); }}>♧ Grimoire · comprendre le jeu</button><button type="button" onClick={() => { setShowActivity(false); setShowCreate(true); setShowJoin(false); window.setTimeout(() => document.querySelector('.club-form')?.scrollIntoView({behavior:'smooth',block:'center'}), 120); }}>＋ Créer un salon</button><button type="button" onClick={() => { setShowActivity(false); setShowJoin(true); setShowCreate(false); window.setTimeout(() => document.querySelector('.club-form')?.scrollIntoView({behavior:'smooth',block:'center'}), 120); }}>↗ Rejoindre avec un code</button></div>
+          </section>
+        </div>
+      )}
+      {currentTutorial && (
+        <div className="modal-backdrop progression-tutorial-backdrop" onClick={() => closeProgressTutorial(false)}>
+          <section className="progression-tutorial" onClick={event => event.stopPropagation()}>
+            <div className="progression-tutorial-spark">{currentTutorial.icon}</div>
+            <div className="eyebrow">UNE NOUVELLE PAGE S’ÉVEILLE</div>
+            <h2>{currentTutorial.title}</h2>
+            <h3>{currentTutorial.name}</h3>
+            <p>{currentTutorial.description}</p>
+            <div className="progression-tutorial-how"><span>COMMENT ÇA MARCHE ?</span><p>{currentTutorial.tutorial}</p></div>
+            <div className="progression-tutorial-actions"><button type="button" onClick={() => closeProgressTutorial(false)}>EXPLORER PLUS TARD</button><button type="button" onClick={() => closeProgressTutorial(true)}>ME GUIDER ✦</button></div>
+          </section>
+        </div>
+      )}
+      {showGuide && (
+        <div className="modal-backdrop" onClick={() => setShowGuide(false)}>
+          <section className="invite-modal club-guide-modal" onClick={event => event.stopPropagation()}>
+            <button className="modal-close" onClick={() => setShowGuide(false)}><X size={18}/></button>
+            <div className="modal-spark"><BookOpen size={24}/></div>
+            <div className="eyebrow">LE GRIMOIRE DU CERCLE</div>
+            <h2>Comment joue-t-on ?</h2>
+            <p className="guide-intro">ENTRE NOUS est un jeu de groupe sans élimination ni obligation de se dévoiler. Vous choisissez le rythme, vous pouvez passer une carte et revenir au jeu quand vous le souhaitez.</p>
+            <article className="guide-chapter"><span>01 · LES QUATRE PORTES</span><h3>Questions, dilemmes, votes & photos</h3><p><b>Questions :</b> une personne répond, raconte ou partage un souvenir. <b>Dilemmes :</b> chacun choisit entre deux options et explique son raisonnement. <b>Votes :</b> le groupe désigne une personne selon la question ; les réponses publiées alimentent le classement. <b>Défis photo :</b> partagez une image liée au thème ; une photo reste facultative si vous préférez passer.</p></article>
+            <article className="guide-chapter"><span>02 · L’INTENSITÉ</span><h3>Mélange, À cœur ouvert, Spicy</h3><p><b>Mélange ✦ :</b> le paquet combine cartes classiques et cartes profondes. <b>À cœur ouvert ♡ :</b> le paquet privilégie les sujets intimes, vulnérabilités, souvenirs, relations, regrets et émotions. <b>Spicy 🔥 :</b> questions de flirt, attirance, romantisme, situations gênantes et dilemmes plus audacieux ; cela reste verbal, chacun peut passer. Le bouton change le contenu du paquet, pas le niveau de participation exigé.</p></article>
+            <article className="guide-chapter"><span>03 · LE PAQUET INTERDIT</span><h3>Huit cartes qui changent la partie</h3><p><b>Tour de table :</b> chacun partage une petite victoire. <b>Miroir :</b> le groupe choisit une personne qui l’a positivement surpris. <b>À deux voix :</b> deux volontaires défendent des avis opposés pendant 30 secondes. <b>Mission secrète :</b> photo de groupe avec une expression commune sans concertation. <b>Le lien invisible :</b> trouvez deux personnes liées par un point commun improbable. <b>Le jury :</b> élisez la meilleure anecdote. <b>Changement de rôle :</b> deux personnes devinent la réponse de l’autre. <b>Photo preuve :</b> photographiez un détail remarqué par personne.</p><p className="guide-note">Une carte spéciale remplace temporairement la carte normale. « Retour au paquet classique » rend la pioche habituelle. Piocher à nouveau remplace la carte spéciale active.</p></article>
+            <article className="guide-chapter"><span>04 · LES MODES SPÉCIAUX</span><h3>Rituels, secrets & duos</h3><p><b>Rituel en quatre actes :</b> les étapes se suivent (Échauffement, Confession, Grande révélation, Souvenir). Une carte est jouable à chaque acte ; avancez avec le bouton de progression et terminez le rituel pour sortir du mode. <b>Mission secrète :</b> une mission attribuée à ton compte dans ce salon, visible uniquement par toi ; accomplis-la puis valide. <b>Rôle secret :</b> un rôle (ex. provocateur, confident, diplomate) avec une petite manière de contribuer ; tu peux le valider sans dévoiler ton rôle. <b>Les Duos du destin :</b> un tirage associe les membres et leur attribue une mission commune privée. Chaque partenaire doit valider séparément. Si le nombre est impair, la personne restante reçoit une mission solo. La manche suivante attend que tous aient terminé.</p></article>
+            <article className="guide-chapter"><span>05 · LES SECRETS DU CERCLE</span><h3>Votes cachés & boîte des murmures</h3><p><b>Qui pense quoi ? :</b> une manche de vote privé. Chaque membre choisit une cible, puis prédit secrètement le résultat. Aucun vote n’est visible avant la révélation collective : il faut que tout le monde vote et prédit. La révélation donne le classement et les prédictions justes. <b>Boîte des murmures :</b> dépôt anonyme d’un compliment, d’une confession ou d’une question. Les autres font une seule supposition chacun ; l’identité est révélée lorsque les suppositions attendues sont réunies. PASSER masque seulement ce message chez toi. <b>Baromètre :</b> il lit localement les publications et catégories du salon pour décrire l’ambiance et proposer deux cartes adaptées ; il ne transmet pas le texte à un service IA externe.</p></article>
+            <article className="guide-chapter"><span>06 · LA PROGRESSION</span><h3>Le groupe débloque des souvenirs</h3><p>Chaque publication du carnet (réponse, vote ou photo) fait avancer le compteur collectif. À <b>3 moments</b>, Le premier toast invite chacun à dire ce qu’il apprécie dans le groupe. À <b>6</b>, Le pacte du cercle vous fait choisir une chose à réaliser avant la prochaine soirée. À <b>12</b>, La capsule temporelle vous invite à créer une photo et une légende à relire dans un an. Les récompenses sont des cartes jouables, pas des trophées automatiques. Le baromètre adapte ses propositions à l'ambiance et le récap résume votre session.</p></article>
+            <article className="guide-chapter"><span>07 · LE SON & LE CONFORT</span><h3>À votre volume</h3><p>Le bouton SON/MUET coupe ou réactive les sons. Le curseur de 0 à 100 règle leur niveau et le choix est mémorisé sur cet appareil. Les effets sont déclenchés par les actions (pioche, validation, ouverture, navigation, etc.) ; l’ambiance synthétique est douce et continue. Les navigateurs mobiles demandent un premier geste avant de démarrer le son. À 0, le volume est nul. Aucun son n’est nécessaire pour jouer.</p></article>
+            <button className="primary-button guide-close" onClick={() => setShowGuide(false)}>J’AI COMPRIS · À NOUS DE JOUER <Sparkles size={16}/></button>
+          </section>        </div>
+      )}
+      {showProfile && (
+        <div className="modal-backdrop" onClick={() => setShowProfile(false)}>
+          <section className="invite-modal profile-modal" onClick={event => event.stopPropagation()}>
+            <button className="modal-close" onClick={() => setShowProfile(false)}><X size={18}/></button>
+            <div className="modal-spark"><Crown size={24}/></div>
+            <div className="eyebrow">TA PETITE SIGNATURE</div>
+            <h2>Ton profil.</h2>
+            <label className="profile-label">PSEUDO</label>
+            <input className="profile-input" value={pseudo} onChange={event => setPseudo(event.target.value)} maxLength={24}/>
+            <label className="profile-label">CE QU’ON DOIT SAVOIR DE TOI</label>
+            <textarea className="profile-input" value={profileBio} onChange={event => setProfileBio(event.target.value)} maxLength={120}/>
+            <div className="profile-colors">
+              {['lime','violet','coral'].map(color => <button key={color} className={'profile-color '+color+(profileColor===color?' chosen':'')} onClick={() => setProfileColor(color)} aria-label={'Couleur '+color}/>)}
+            </div>
+            <button className="primary-button" onClick={() => { localStorage.setItem('en-bio', profileBio); localStorage.setItem('en-color', profileColor); setShowProfile(false); setNotice('Profil mis à jour.'); }}>Enregistrer mon profil <Check size={16}/></button>
+          </section>
+        </div>
+      )}
+      {showInvite && (
+        <div className="modal-backdrop" onClick={() => setShowInvite(false)}>
+          <section
+            className="invite-modal"
+            onClick={event => event.stopPropagation()}
+          >
+            <button
+              className="modal-close"
+              onClick={() => setShowInvite(false)}
+            >
+              <X size={18} />
+            </button>
+            <div className="modal-spark">
+              <Users size={24} />
+            </div>
+            <div className="eyebrow">PLUS ON EST, PLUS ON SE DÉCOUVRE</div>
+            <h2>Invite ton monde.</h2>
+            <p>
+              Partage ce lien. Tes amis pourront rejoindre ce salon privé après
+              connexion.
+            </p>
+            <div className="share-link">
+              {inviteUrl}
+              <button onClick={copyInvite} aria-label="Copier le lien">
+                {copied ? <Check size={17} /> : <Copy size={17} />}
+              </button>
+            </div>
+            <button className="primary-button" onClick={copyInvite}>
+              {copied ? 'Lien copié !' : 'Copier le lien d’invitation'}{' '}
+              <Copy size={16} />
+            </button>
+          </section>
+        </div>
+      )}
+      {notice && (
+        <button className="toast" onClick={() => setNotice('')}>
+          {notice} <X size={14} />
+        </button>
+      )}
+      <footer className="app-footer">
+        <span>ENTRE NOUS</span>
+        <span>FAIT POUR SE RAPPROCHER ✳</span>
+      </footer>
+    </main>
+  );
+}
+
+export default App;
