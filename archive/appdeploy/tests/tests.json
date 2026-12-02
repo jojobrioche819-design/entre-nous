@@ -1,0 +1,267 @@
+[
+  {
+    "name": "Pioche spéciale et ambiance sonore",
+    "sanity": true,
+    "viewport": "mobile",
+    "covers": [
+      "pioche cartes spéciales",
+      "carte surprise jouable",
+      "sons de révélation et activation audio",
+      "volume indépendant de la musique et des effets sonores",
+      "mémorisation locale des deux volumes sonores",
+      "retour au paquet classique",
+      "rituel quatre actes",
+      "changement de carte",
+      "sortie du rituel",
+      "boutons tactiles différenciés",
+      "libellés Accueil Salons Activité Profil entièrement visibles",
+      "boutons de navigation dimensionnés à leur contenu",
+      "absence de débordement horizontal à 320px",
+      "rotation équitable du tour de parole",
+      "comptage des publications par membre",
+      "passage au membre le moins entendu",
+      "identification fiable du membre même en cas de pseudos identiques",
+      "possibilité de passer son tour sans publier"
+    ],
+    "description": "Vérifie la pioche spéciale, le contrôle du son et le retour au jeu normal.",
+    "steps": [
+      "Ouvrir un salon",
+      "Activer ou couper le son avec le bouton SON",
+      "Appuyer sur Piocher dans le paquet interdit",
+      "Lire la carte puis revenir au paquet classique",
+      "Lancer le rituel",
+      "Passer à l'acte suivant",
+      "Terminer le rituel",
+      "Ouvrir la page d'accueil sur un écran de 320px de large",
+      "Vérifier les quatre boutons de navigation en bas",
+      "Vérifier que chaque libellé reste centré et entièrement dans son bouton",
+      "Dans un salon avec plusieurs membres, tirer au sort le prochain intervenant",
+      "Vérifier le compteur de moments affiché pour chaque membre",
+      "Terminer le tour puis tirer au sort le suivant",
+      "Tirer un membre puis utiliser JE PASSE et vérifier qu'aucune publication n'est créée",
+      "Vérifier que le bon membre reste surligné même si deux personnes ont le même pseudo",
+      "Vérifier l'affichage des actions à 320px et sur desktop",
+      "Tester chaque bouton et vérifier le défilement ou l'ouverture attendue"
+    ],
+    "expected": "La carte spéciale s'affiche, le réglage sonore reste cohérent et le paquet classique redevient disponible. Le rituel peut également être lancé, avancé et terminé sur téléphone. Les quatre libellés de navigation restent lisibles et contenus dans leurs boutons sur un écran de 320px. Le tour de parole affiche la participation de chacun et favorise les membres ayant le moins publié, sans répéter immédiatement la même personne. Le membre sélectionné est identifié par son identifiant unique et peut terminer ou passer son tour sans créer de publication."
+  },
+  {
+    "name": "Progression collective et événements déverrouillés",
+    "viewport": "desktop",
+    "covers": [
+      "progression collective",
+      "évolution visuelle persistante de l'île selon les interactions",
+      "comptage de tous les moments",
+      "déblocage réel des paliers",
+      "lancement des récompenses collectives"
+    ],
+    "description": "Vérifie que les paliers ne sont pas seulement décoratifs et donnent accès à des missions jouables.",
+    "setup": [
+      "Actor A et Actor B rejoignent le même salon."
+    ],
+    "steps": [
+      "Actor A publie trois moments dans le salon",
+      "Ouvrir la progression du groupe et observer les traces décoratives de l'île",
+      "Publier plusieurs moments puis vérifier que de nouveaux éléments apparaissent sur le paysage intérieur",
+      "Lancer Le premier toast",
+      "Continuer jusqu'aux paliers de 6 et 12 moments"
+    ],
+    "expected": "Les récompenses apparaissent selon le nombre de publications et chaque récompense débloquée peut lancer sa mission."
+  },
+  {
+    "name": "Carnet partagé, votes et secrets du groupe",
+    "viewport": "desktop",
+    "covers": [
+      "publication de réponse",
+      "réponses textuelles sous une publication",
+      "validation et limite de 280 caractères des réponses",
+      "persistance des réponses après actualisation",
+      "synchronisation en direct des réponses entre membres",
+      "carnet partagé",
+      "grimoire des liens avec pages offertes à un membre",
+      "affichage des mots reçus et envoyés dans le grimoire",
+      "envoi de lettres anonymes ciblées",
+      "réception privée des lettres sans identité expéditeur",
+      "historique des lettres envoyées visible uniquement à leur auteur",
+      "synchronisation en temps réel des lettres scellées",
+      "musée partagé des souvenirs par salon",
+      "conservation d'une réponse ou photo existante dans le musée",
+      "ajout de notes textuelles au musée",
+      "suppression limitée au membre ayant ajouté le souvenir",
+      "persistance du musée après actualisation",
+      "synchronisation salon",
+      "retour sonore après publication",
+      "classement des votes isolé par question",
+      "résultat du dernier vote clairement identifié",
+      "sélection des membres par identifiant unique même avec des pseudos identiques",
+      "barres de résultat proportionnelles au nombre de votes",
+      "création d'une manche de vote secrète",
+      "un seul vote par membre et par manche",
+      "votes cachés avant la révélation",
+      "révélation bloquée tant que chaque membre n'a pas voté",
+      "résultats collectifs révélés simultanément",
+      "manches successives et persistance après actualisation",
+      "prédiction secrète du gagnant",
+      "révélation des bonnes prédictions",
+      "attribution persistante d'un rôle secret individuel",
+      "validation privée d'un objectif de rôle",
+      "confidentialité des rôles entre membres",
+      "publication anonyme de compliments, confessions et questions",
+      "auteur masqué côté serveur jusqu'aux suppositions de tous les membres",
+      "une supposition unique par membre et message",
+      "révélation de l'auteur et du tableau des suppositions",
+      "possibilité de passer un message sans interaction",
+      "tirage de binômes aléatoires",
+      "mission commune privée au binôme",
+      "validation individuelle des partenaires",
+      "mission solo en nombre impair",
+      "nouveau tirage bloqué jusqu'à validation collective"
+    ],
+    "description": "Vérifie qu'une publication apparaît dans le carnet et reste visible après rechargement.",
+    "setup": [
+      "Actor A crée un salon et Actor B le rejoint."
+    ],
+    "steps": [
+      "Actor B publie une réponse",
+      "Actor A ouvre le carnet du groupe et ouvre RÉPONDRE sous cette publication",
+      "Actor A envoie une réponse courte, puis Actor B vérifie qu'elle apparaît en direct",
+      "Actualiser le salon et vérifier que la réponse est toujours présente",
+      "Actor A ouvre le carnet du groupe",
+      "Ouvrir le musée, conserver la réponse d’Actor B puis ajouter une note personnelle au musée",
+      "Depuis Actor A, ouvrir le grimoire et offrir à Actor B une page de type qualité",
+      "Depuis Actor B, vérifier que la page reçue apparaît dans le grimoire partagé après actualisation",
+      "Depuis Actor A, envoyer une lettre anonyme à Actor B",
+      "Depuis Actor B, vérifier que la lettre apparaît sans nom ni identifiant de l’expéditeur",
+      "Depuis Actor A, vérifier que l’historique indique le destinataire sans exposer cette information à Actor B",
+      "Actualiser les deux comptes et vérifier que la lettre reste disponible uniquement pour les deux personnes concernées",
+      "Vérifier que les deux membres voient les nouveaux souvenirs sans quitter le salon",
+      "Actualiser le salon et vérifier que les souvenirs sont toujours présents",
+      "Depuis Actor B, retirer son propre souvenir puis vérifier qu’Actor A ne peut pas supprimer celui d’Actor B",
+      "Actualiser le salon",
+      "Lancer un vote sur une première question et faire voter Actor A et Actor B pour deux membres différents",
+      "Lancer un vote sur une deuxième question et faire voter les deux acteurs",
+      "Vérifier que le classement affiche uniquement les réponses à la deuxième question",
+      "Choisir deux membres portant le même pseudo et vérifier que la sélection reste distincte",
+      "Ouvrir le mode Les secrets du groupe et lancer une manche",
+      "Depuis chaque compte membre, choisir une personne différente ou identique en vote privé",
+      "Vérifier qu'aucun nom choisi n'est visible avant que tous les membres aient voté",
+      "Tenter une seconde fois de voter depuis le même compte et vérifier le refus",
+      "Révéler les résultats et vérifier le classement par membre",
+      "Actualiser le salon puis lancer une nouvelle manche",
+      "Après avoir voté, choisir secrètement la personne que l'on pense voir gagner",
+      "Vérifier qu'une manche ne peut être révélée sans vote et prédiction de chaque membre",
+      "Révéler et vérifier le nombre de prédictions correctes et les prédictions par personne",
+      "Ouvrir le rôle secret depuis chaque compte et vérifier que le texte reste individuel",
+      "Valider un objectif de rôle puis actualiser pour vérifier sa persistance",
+      "Publier un compliment anonyme puis vérifier qu'aucun autre compte ne reçoit le nom de l'auteur",
+      "Depuis chaque autre compte, deviner l'auteur du message une seule fois",
+      "Vérifier que l'auteur reste caché tant que tous les autres membres n'ont pas deviné",
+      "Après la dernière supposition, vérifier la révélation du nom et du décompte des intuitions",
+      "Masquer localement un message avec PASSER et vérifier qu'il reste disponible pour les autres",
+      "Lancer un tirage dans un salon avec plusieurs membres",
+      "Vérifier que chaque compte ne voit que son partenaire et sa mission",
+      "Valider depuis un compte puis vérifier que le partenaire voit l'attente",
+      "Valider depuis le second compte et lancer le tirage suivant",
+      "Tester un salon avec un nombre impair de membres et vérifier la mission solo"
+    ],
+    "expected":      "La réponse reste visible dans le carnet partagé et l'envoi déclenche un retour sonore si le son est activé. Les réponses aux publications sont persistantes, limitées à 280 caractères et visibles en direct par les membres du salon. Le grimoire conserve les pages offertes entre membres, affiche clairement l’expéditeur et le destinataire et synchronise les nouvelles pages entre les deux comptes. Les lettres scellées sont privées entre expéditeur et destinataire : le destinataire voit le texte sans identité d’expéditeur, l’auteur conserve un historique de ses envois et les autres membres ne reçoivent aucune donnée sur ces lettres. Les nouvelles lettres se synchronisent dans le salon. Les résultats de votes sont regroupés par question, le dernier vote est clairement annoncé et les pseudos identiques restent sélectionnables séparément. Les barres sont proportionnelles au nombre de votes reçus. Les votes secrets sont stockés séparément par manche et par votant, un second vote est refusé, aucun choix individuel n'est renvoyé avant la révélation et le serveur bloque celle-ci tant que tous les membres n'ont pas voté. Après révélation, le classement agrège les votes par identifiant de membre et une nouvelle manche peut être lancée. Chaque membre doit également déposer une prédiction unique. Les prédictions restent cachées jusqu'à la révélation et les résultats indiquent combien de personnes avaient anticipé chaque résultat ainsi que le nombre de prédictions correctes. Chaque compte reçoit un rôle individuel persistant que seul ce compte peut lire et valider. La boîte anonyme permet de publier des compliments, confessions ou questions. Le serveur ne transmet jamais l'identité de l'auteur avant que chaque autre membre ait déposé une supposition. Chaque membre ne peut deviner qu'une fois par message. Après la dernière supposition, le nom de l'auteur et le tableau des intuitions sont révélés. Un message passé est seulement masqué sur le compte courant. Les binômes sont persistants par manche et privés par compte. Les deux partenaires valident séparément. En nombre impair, le joueur restant reçoit une mission solo. Le tirage suivant attend la validation de tous les membres."
+  },
+  {
+    "name": "Refuser une publication vide",
+    "viewport": "mobile",
+    "covers": [
+      "validation réponse vide",
+      "état d'erreur",
+      "ergonomie mobile"
+    ],
+    "description": "Vérifie qu'une réponse vide ne peut pas être publiée depuis le formulaire mobile.",
+    "steps": [
+      "Ouvrir une carte question",
+      "Laisser la réponse vide",
+      "Observer le bouton d'envoi"
+    ],
+    "expected": "Le bouton d'envoi reste désactivé et aucune publication vide n'est créée."
+  },
+  {
+    "name": "Baromètre vivant et suggestions adaptées",
+    "viewport": "mobile",
+    "covers": [
+      "analyse locale des moments du salon",
+      "ambiance dynamique selon les réponses et catégories",
+      "lancement d'une proposition adaptée",
+      "absence de génération de contenu sensible externe"
+    ],
+    "description": "Vérifie que le salon affiche une ambiance calculée à partir des publications et que les propositions ouvrent une carte jouable.",
+    "steps": [
+      "Ouvrir un salon vide et observer le baromètre d'échauffement",
+      "Publier plusieurs réponses et défis dans le carnet",
+      "Observer l'évolution du baromètre",
+      "Choisir une proposition et jouer la carte affichée"
+    ],
+    "expected": "Le baromètre décrit un état cohérent avec l'activité du groupe et chaque proposition lance une carte du bon type sans perdre les publications."
+  },
+  {
+    "name": "Missions secrètes individuelles et privées",
+    "sanity": true,
+    "viewport": "mobile",
+    "covers": [
+      "attribution persistante d’une mission par membre et par salon",
+      "lecture privée limitée au membre authentifié",
+      "interdiction de consulter la mission d’un autre membre",
+      "validation privée de la mission",
+      "mission conservée après rechargement",
+      "aucune publication de mission dans le carnet partagé",
+      "affichage responsive à 320px, 375px et desktop"
+    ],
+    "description": "Vérifie que chaque personne reçoit une mission personnelle persistante, que seul son compte peut la lire et la valider, et que le salon ne révèle jamais les missions des autres.",
+    "setup": [
+      "Actor A crée un salon et Actor B le rejoint avec son propre compte."
+    ],
+    "steps": [
+      "Ouvrir le salon avec Actor A et noter sa mission secrète",
+      "Ouvrir le même salon avec Actor B et noter sa mission secrète",
+      "Vérifier que chaque compte reçoit sa propre mission et que les textes peuvent être différents",
+      "Depuis Actor A, tenter d’appeler la route de mission avec l’identifiant de Actor B ou depuis un compte non membre",
+      "Valider la mission d’Actor A",
+      "Actualiser le salon avec Actor A puis Actor B",
+      "Vérifier que la mission d’Actor A reste marquée accomplie et que celle d’Actor B reste privée",
+      "Contrôler la carte sur les largeurs 320px, 375px et desktop"
+    ],
+    "expected": "Chaque membre possède une mission stockée séparément par salon et identifiant utilisateur. Les routes serveur ne renvoient et ne modifient que la mission de l’utilisateur authentifié. La validation persiste après rechargement, n’ajoute aucun post au carnet commun et l’interface reste lisible sans débordement sur mobile et desktop."
+  },
+  {
+    "name": "Réactions persistantes sur le carnet",
+    "viewport": "mobile",
+    "covers": [
+      "ajouter une réaction à une publication",
+      "modifier sa réaction",
+      "retirer sa réaction en retapant le même emoji",
+      "synchronisation des réactions entre membres",
+      "persistance des réactions après actualisation",
+      "limitation à une réaction par membre et publication"
+    ],
+    "description": "Vérifie que les membres peuvent réagir aux publications, changer ou retirer leur réaction et retrouver les réactions après rechargement.",
+    "setup": [
+      "Actor A et Actor B rejoignent le même salon contenant une publication."
+    ],
+    "steps": [
+      "Actor A ajoute un cœur sur la publication",
+      "Actor B vérifie que le cœur apparaît sans actualiser",
+      "Actor B ajoute un rire sur la même publication",
+      "Actor A vérifie les deux réactions et leur compteur",
+      "Actor A remplace son cœur par une étincelle",
+      "Actor A retape l’étincelle pour la retirer",
+      "Actualiser les deux comptes et vérifier que seule la réaction de B reste visible"
+    ],
+        "expected": "Chaque membre ne possède qu'une réaction par publication. Une réaction peut être remplacée ou retirée en retapant le même emoji. Les compteurs se synchronisent dans le salon et les réactions restantes sont conservées après rechargement."
+  },
+  {
+    "name": "Filtres du carnet partagé",
+    "viewport": "mobile",
+    "covers": ["filtrage des publications par activité", "filtrage par identifiant membre même avec pseudos identiques", "combinaison des filtres", "retour à l'ensemble du carnet", "absence de débordement horizontal"],
+    "description": "Vérifie que le carnet reste facile à parcourir lorsque le groupe accumule des moments.",
+    "setup": ["Un salon contient plusieurs publications de catégories et membres différents, dont deux membres avec le même pseudo."],
+    "steps": ["Choisir le filtre Défi photo", "Vérifier que seules les photos apparaissent", "Choisir un membre dans le filtre Tout le cercle", "Combiner le filtre Question et le membre choisi", "Vérifier que seul son contenu de type Question apparaît", "Choisir Tout et Tout le cercle", "Sur un écran de 320px, vérifier que les filtres restent utilisables sans débordement"],
+    "expected": "Les filtres par catégorie et par membre se combinent, identifient les membres par leur ID et affichent le nombre de moments visibles. Le bouton Tout afficher réinitialise les filtres. Les contrôles restent lisibles sur petit écran."
+  }
+]
