@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '@appdeploy/client';
+import { api } from './cloudflare-client';
 import { Feather, Heart, Send, Sparkles } from 'lucide-react';
 
 type Member = { userId: string; name: string };
