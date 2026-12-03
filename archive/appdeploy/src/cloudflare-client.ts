@@ -100,6 +100,13 @@ export function clearPendingCode() {
   const url = new URL(window.location.href);
   url.searchParams.delete('invite');
   url.searchParams.delete('appdeploy_invite');
+  const hashParts = url.hash.split('?');
+  if (hashParts.length > 1) {
+    const hashParams = new URLSearchParams(hashParts.slice(1).join('?'));
+    hashParams.delete('invite');
+    hashParams.delete('appdeploy_invite');
+    url.hash = hashParams.toString() ? hashParts[0] + '?' + hashParams.toString() : hashParts[0];
+  }
   window.history.replaceState({}, '', url.toString());
 }
 
