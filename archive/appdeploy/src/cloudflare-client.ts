@@ -79,6 +79,9 @@ export const invitesClient = {
     url.hash = (options?.path || '#/join') + '?appdeploy_invite=' + encodeURIComponent(code);
     return url.toString();
   },
+  clearPendingCode(): void {
+    clearPendingCode();
+  },
   getPendingCode(): string {
     const params = new URLSearchParams(window.location.search);
     const hash = new URLSearchParams(window.location.hash.split('?')[1] || '');
