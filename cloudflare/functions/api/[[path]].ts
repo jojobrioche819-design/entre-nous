@@ -38,6 +38,28 @@ async function currentUser(request: Request, env: Env) {
   return row || null;
 }
 
+
+type StoredRecord = { id: string; roomId: string; payload: string; createdAt: number | null };
+async function isRoomMember(env: Env, roomId: string, userId: string) {
+  return !!await env.DB.prepare("SELECT 1 AS ok FROM room_members WHERE room_id = ? AND user_id = ?").bind(roomId,userId).first();
+}
+async function getRecord<T>(env: Env, table: string, id: string): Promise<T | null> {
+  const row = await env.DB.prepare("SELECT payload FROM app_records WHERE table_name = ? AND id = ?").bind(table,id).first<{payload:string}>();
+  if (!row) return null;
+  try { return JSON.parse(row.payload) as T; } catch { return null; }
+}
+async function listRecords<T>(env: Env, table: string, roomId: string): Promise<T[]> {
+  const rows = await env.DB.prepare("SELECT payload FROM app_records WHERE table_name = ? AND room_id = ? ORDER BY created_at").bind(table,roomId).all<{payload:string}>();
+  return (rows.results || []).map(row => { try { return JSON.parse(row.payload) as T; } catch { return null; } }).filter((v): v is T => !!v);
+}
+async function saveRecord(env: Env, table: string, record: any) {
+  await env.DB.prepare("INSERT INTO app_records (table_name,id,room_id,owner_id,created_at,payload) VALUES (?,?,?,?,?,?) ON CONFLICT(table_name,id) DO UPDATE SET room_id=excluded.room_id, owner_id=excluded.owner_id, created_at=excluded.created_at, payload=excluded.payload")
+    .bind(table,record.id,record.roomId || null,record.userId || record.fromUserId || record.authorId || null,record.createdAt || record.assignedAt || Date.now(),JSON.stringify(record)).run();
+}
+async function removeRecord(env: Env, table: string, id: string) {
+  await env.DB.prepare("DELETE FROM app_records WHERE table_name = ? AND id = ?").bind(table,id).run();
+}
+
 export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -152,6 +174,181 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     ]);
     const parse = (rows: {payload:string}[] | undefined) => (rows || []).map(row => { try { return JSON.parse(row.payload); } catch { return null; } }).filter(Boolean);
     return json({ room, members: memberRows.results || [], posts: parse(postRows.results), reactions: parse(reactionRows.results), comments: parse(commentRows.results) });
+  }
+
+
+  // Room membership and invitation lifecycle
+  const roomAction = path.match(/^\/api\/rooms\/([^/]+)\/(leave|invite)$/);
+  if (roomAction && method === "POST") {
+    const user = await currentUser(request,env);
+    if (!user) return json({error:"authentication_required"},401);
+    const roomId = decodeURIComponent(roomAction[1]);
+    if (!await isRoomMember(env,roomId,user.id)) return json({error:"room_access_denied"},403);
+    if (roomAction[2] === "leave") {
+      await env.DB.prepare("DELETE FROM room_members WHERE room_id = ? AND user_id = ?").bind(roomId,user.id).run();
+      return json({ok:true});
+    }
+    const code = bytesToHex(crypto.getRandomValues(new Uint8Array(8)).buffer).toUpperCase();
+    const now = Date.now();
+    await env.DB.prepare("INSERT INTO invites (code,room_id,created_by,created_at,expires_at) VALUES (?,?,?,?,?)").bind(code,roomId,user.id,now,now+30*24*60*60*1000).run();
+    return json({code});
+  }
+
+  const inviteMatch = path.match(/^\/api\/invites\/([^/]+)(?:\/(join))?$/);
+  if (inviteMatch && method === "GET") {
+    const code = decodeURIComponent(inviteMatch[1]);
+    const invite = await env.DB.prepare("SELECT i.room_id AS roomId,i.expires_at AS expiresAt,r.title FROM invites i JOIN rooms r ON r.id=i.room_id WHERE i.code=?").bind(code).first<{roomId:string;expiresAt:number|null;title:string}>();
+    if (!invite || (invite.expiresAt && invite.expiresAt < Date.now())) return json({error:"invite_not_found"},404);
+    return json({context:{roomId:invite.roomId},room:{id:invite.roomId,title:invite.title}});
+  }
+  if (inviteMatch && inviteMatch[2] === "join" && method === "POST") {
+    const user = await currentUser(request,env);
+    if (!user) return json({error:"authentication_required"},401);
+    const code = decodeURIComponent(inviteMatch[1]);
+    const invite = await env.DB.prepare("SELECT room_id AS roomId,expires_at AS expiresAt FROM invites WHERE code=?").bind(code).first<{roomId:string;expiresAt:number|null}>();
+    if (!invite || (invite.expiresAt && invite.expiresAt < Date.now())) return json({error:"invite_not_found"},404);
+    const input = await body(request);
+    const displayName = String(input.displayName || user.name || "Un ami").trim().slice(0,24) || "Un ami";
+    await env.DB.prepare("INSERT OR IGNORE INTO room_members (id,room_id,user_id,name,joined_at) VALUES (?,?,?,?,?)").bind(invite.roomId+"_"+user.id,invite.roomId,user.id,displayName,Date.now()).run();
+    return json({roomId:invite.roomId});
+  }
+
+  // Posts, reactions, comments and social records. Every operation is scoped to a room membership.
+  const postReaction = path.match(/^\/api\/rooms\/([^/]+)\/posts\/([^/]+)\/reactions$/);
+  const postComment = path.match(/^\/api\/rooms\/([^/]+)\/posts\/([^/]+)\/comments$/);
+  const commentDelete = path.match(/^\/api\/rooms\/([^/]+)\/comments\/([^/]+)$/);
+  const postCreate = path.match(/^\/api\/rooms\/([^/]+)\/posts$/);
+  const simpleCollection = path.match(/^\/api\/rooms\/([^/]+)\/(bonds|sealed-letters|museum|whispers)$/);
+  const simpleDelete = path.match(/^\/api\/rooms\/([^/]+)\/museum\/([^/]+)$/);
+  const memberRoom = postReaction?.[1] || postComment?.[1] || commentDelete?.[1] || postCreate?.[1] || simpleCollection?.[1] || simpleDelete?.[1];
+  if (memberRoom) {
+    const user = await currentUser(request,env);
+    if (!user) return json({error:"authentication_required"},401);
+    if (!await isRoomMember(env,memberRoom,user.id)) return json({error:"room_access_denied"},403);
+    const roomId = memberRoom;
+    const me = await env.DB.prepare("SELECT name FROM room_members WHERE room_id=? AND user_id=?").bind(roomId,user.id).first<{name:string}>();
+    if (postCreate && method === "POST") {
+      const input = await body(request);
+      const kind = ["question","dilemma","vote","photo"].includes(String(input.kind)) ? String(input.kind) : "question";
+      const prompt = String(input.prompt || "").trim().slice(0,240);
+      const answer = String(input.answer || "").trim().slice(0,1200);
+      if (!prompt || !answer) return json({error:"answer_required"},400);
+      if (kind === "vote" && (!input.targetId || !await isRoomMember(env,roomId,String(input.targetId)))) return json({error:"vote_target_not_in_room"},400);
+      const post = {id:crypto.randomUUID(),roomId,userId:user.id,name:me?.name || user.name,kind,prompt,answer,targetId:kind==="vote"?input.targetId:undefined,createdAt:Date.now()};
+      await saveRecord(env,"room_posts",post);
+      return json({post},201);
+    }
+    if (postReaction && method === "POST") {
+      const post = await getRecord<any>(env,"room_posts",postReaction[2]);
+      if (!post || post.roomId !== roomId) return json({error:"post_not_found"},404);
+      const input = await body(request);
+      const emoji = String(input.emoji || "");
+      if (!["❤️","😂","✨","🥹","🔥"].includes(emoji)) return json({error:"reaction_emoji_invalid"},400);
+      const id = post.id+"_"+user.id;
+      const old = await getRecord<any>(env,"room_post_reactions",id);
+      if (old?.emoji === emoji) await removeRecord(env,"room_post_reactions",id);
+      else await saveRecord(env,"room_post_reactions",{id,roomId,postId:post.id,userId:user.id,name:me?.name || user.name,emoji,createdAt:Date.now()});
+      return json({ok:true});
+    }
+    if (postComment && method === "POST") {
+      const post = await getRecord<any>(env,"room_posts",postComment[2]);
+      if (!post || post.roomId !== roomId) return json({error:"post_not_found"},404);
+      const input = await body(request), text = String(input.text || "").trim();
+      if (!text || text.length > 280) return json({error:"comment_text_invalid"},400);
+      const comment = {id:crypto.randomUUID(),roomId,postId:post.id,userId:user.id,name:me?.name || user.name,text,createdAt:Date.now()};
+      await saveRecord(env,"room_post_comments",comment);
+      return json({comment},201);
+    }
+    if (commentDelete && method === "DELETE") {
+      const comment = await getRecord<any>(env,"room_post_comments",commentDelete[2]);
+      if (!comment || comment.roomId !== roomId) return json({error:"comment_not_found"},404);
+      if (comment.userId !== user.id) return json({error:"comment_owner_only"},403);
+      await removeRecord(env,"room_post_comments",comment.id);
+      return json({ok:true});
+    }
+    if (simpleCollection) {
+      const collection = simpleCollection[2];
+      const table = collection === "sealed-letters" ? "room_sealed_letters" : collection === "museum" ? "room_memories" : collection === "whispers" ? "room_whispers" : "room_bonds";
+      if (method === "GET") {
+        let rows = await listRecords<any>(env,table,roomId);
+        if (collection === "sealed-letters") rows = rows.filter(row => row.toUserId === user.id || row.fromUserId === user.id).map(row => row.toUserId === user.id ? {id:row.id,text:row.text,createdAt:row.createdAt,direction:"received"} : {id:row.id,text:row.text,createdAt:row.createdAt,toName:row.toName,direction:"sent"});
+        if (collection === "whispers") rows = rows.slice(-24).reverse();
+        if (collection === "museum" || collection === "bonds") rows = rows.slice(-100).reverse();
+        return json({[collection === "sealed-letters" ? "letters" : collection === "museum" ? "memories" : collection === "whispers" ? "messages" : "bonds"]:rows});
+      }
+      if (method === "POST") {
+        const input = await body(request), now = Date.now();
+        if (collection === "bonds") {
+          const targetId=String(input.targetId||""), text=String(input.text||"").trim(), kind=String(input.kind||"");
+          if (!targetId || targetId===user.id || !["quality","memory","thanks"].includes(kind) || text.length<3 || text.length>180) return json({error:"bond_invalid"},400);
+          const target=await env.DB.prepare("SELECT name FROM room_members WHERE room_id=? AND user_id=?").bind(roomId,targetId).first<{name:string}>();
+          if (!target) return json({error:"bond_target_not_member"},404);
+          const record={id:crypto.randomUUID(),roomId,fromUserId:user.id,fromName:me?.name||user.name,toUserId:targetId,toName:target.name,kind,text,createdAt:now};
+          await saveRecord(env,table,record); return json({bond:record},201);
+        }
+        if (collection === "sealed-letters") {
+          const targetId=String(input.targetId||""), text=String(input.text||"").trim();
+          if (!targetId || targetId===user.id || text.length<3 || text.length>500) return json({error:"letter_invalid"},400);
+          const target=await env.DB.prepare("SELECT name FROM room_members WHERE room_id=? AND user_id=?").bind(roomId,targetId).first<{name:string}>();
+          if (!target) return json({error:"letter_target_not_member"},404);
+          const letter={id:crypto.randomUUID(),roomId,fromUserId:user.id,toUserId:targetId,toName:target.name,text,createdAt:now};
+          await saveRecord(env,table,letter); return json({ok:true},201);
+        }
+        if (collection === "museum") {
+          const text=String(input.text||"").trim(), postId=String(input.postId||"");
+          let record:any;
+          if (postId) {
+            const post=await getRecord<any>(env,"room_posts",postId);
+            if (!post || post.roomId!==roomId) return json({error:"museum_source_not_found"},404);
+            record={id:crypto.randomUUID(),roomId,userId:user.id,name:me?.name||user.name,kind:post.kind,title:post.prompt,text:post.answer,sourcePostId:post.id,createdAt:now};
+          } else {
+            if (text.length<3 || text.length>500) return json({error:"museum_note_invalid"},400);
+            record={id:crypto.randomUUID(),roomId,userId:user.id,name:me?.name||user.name,kind:"note",title:"Une note à garder",text,createdAt:now};
+          }
+          await saveRecord(env,table,record); return json({memory:record},201);
+        }
+        if (collection === "whispers") {
+          const kind=String(input.kind||""), text=String(input.text||"").trim();
+          if (!["compliment","confession","question"].includes(kind) || text.length<3 || text.length>260) return json({error:"whisper_invalid"},400);
+          const message={id:crypto.randomUUID(),roomId,authorId:user.id,authorName:me?.name||user.name,kind,text,createdAt:now};
+          await saveRecord(env,table,message); return json({ok:true,id:message.id},201);
+        }
+      }
+    }
+    if (simpleDelete && method === "DELETE") {
+      const memory=await getRecord<any>(env,"room_memories",simpleDelete[2]);
+      if (!memory || memory.roomId!==roomId) return json({error:"museum_memory_not_found"},404);
+      if (memory.userId!==user.id) return json({error:"museum_owner_only"},403);
+      await removeRecord(env,"room_memories",memory.id); return json({ok:true});
+    }
+  }
+
+  // Personal secret missions and roles are persisted per user and room.
+  const personalRoute = path.match(/^\/api\/rooms\/([^/]+)\/(secret-mission|secret-role)(?:\/complete)?$/);
+  if (personalRoute) {
+    const user=currentUser(request,env);
+    if (!user) return json({error:"authentication_required"},401);
+    const roomId=decodeURIComponent(personalRoute[1]), feature=personalRoute[2];
+    if (!await isRoomMember(env,roomId,user.id)) return json({error:"room_access_denied"},403);
+    const table=feature==="secret-mission"?"secret_missions":"secret_roles", id=roomId+"_"+user.id;
+    const isComplete=path.endsWith("/complete");
+    if (method==="GET") {
+      let record=await getRecord<any>(env,table,id);
+      if (!record) {
+        const missions=["Fais sourire une personne du groupe sans lui dire que c’est ta mission.","Trouve un point commun inattendu avec quelqu’un du groupe.","Fais découvrir une chanson que tu aimes à une personne du salon.","Amène naturellement quelqu’un à raconter un souvenir qui le fait rire."];
+        const roles=[{title:"LE CONFIDENT",text:"Découvre une passion ou un souvenir que quelqu’un partage rarement."},{title:"LE PROVOCATEUR",text:"Lance un débat amusant sur un sujet inattendu."},{title:"L’OBSERVATEUR",text:"Repère un détail positif chez trois personnes et fais-le leur remarquer."}];
+        record=feature==="secret-mission"?{id,roomId,userId:user.id,text:missions[Math.floor(Math.random()*missions.length)],completed:false,assignedAt:Date.now()}:{id,roomId,userId:user.id,...roles[Math.floor(Math.random()*roles.length)],completed:false,assignedAt:Date.now()};
+        await saveRecord(env,table,record);
+      }
+      return json(feature==="secret-mission"?{mission:record}:{role:record});
+    }
+    if (method==="POST" && isComplete) {
+      const record=await getRecord<any>(env,table,id);
+      if (!record) return json({error:"record_not_found"},404);
+      const updated={...record,completed:true,completedAt:Date.now()};
+      await saveRecord(env,table,updated);
+      return json(feature==="secret-mission"?{mission:updated}:{role:updated});
+    }
   }
 
   // All application endpoints are intentionally gated until their complete,
