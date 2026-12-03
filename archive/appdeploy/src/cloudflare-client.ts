@@ -47,11 +47,20 @@ export const auth = {
     }
   },
   async signInWithRedirect(): Promise<void> {
+    const mode = window.prompt('ENTRE NOUS\\n1 — Se connecter\\n2 — Créer un compte', '1');
+    if (!mode) return;
     const email = window.prompt('Adresse e-mail');
     if (!email) return;
     const password = window.prompt('Mot de passe (10 caractères minimum)');
     if (!password) return;
-    const response = await api.post<{ token: string }>('/api/auth/login', { email, password });
+    let response: ApiResponse<{ token: string }>;
+    if (mode.trim() === '2') {
+      const name = window.prompt('Prénom ou pseudo (24 caractères maximum)');
+      if (!name) return;
+      response = await api.post<{ token: string }>('/api/auth/register', { email, password, name });
+    } else {
+      response = await api.post<{ token: string }>('/api/auth/login', { email, password });
+    }
     localStorage.setItem(TOKEN_KEY, response.data.token);
     window.location.reload();
   },
@@ -63,6 +72,12 @@ export const auth = {
 };
 
 export const invitesClient = {
+  buildJoinUrl(code: string, options?: { path?: string }): string {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.hash = (options?.path || '#/join') + '?appdeploy_invite=' + encodeURIComponent(code);
+    return url.toString();
+  },
   getPendingCode(): string {
     const params = new URLSearchParams(window.location.search);
     const hash = new URLSearchParams(window.location.hash.split('?')[1] || '');
