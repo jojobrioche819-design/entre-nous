@@ -351,6 +351,130 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     }
   }
 
+
+  // Duo missions: one shared round, one private assignment per member.
+  const duoRoute=path.match(/^\/api\/rooms\/([^/]+)\/duo$/);
+  if (duoRoute) {
+    const user=currentUser(request,env);
+    if (!user) return json({error:"authentication_required"},401);
+    const roomId=decodeURIComponent(duoRoute[1]);
+    if (!await isRoomMember(env,roomId,user.id)) return json({error:"room_access_denied"},403);
+    const rounds=await listRecords<any>(env,"duo_rounds",roomId);
+    const round=rounds.sort((a,b)=>b.createdAt-a.createdAt)[0] || null;
+    const members=await env.DB.prepare("SELECT user_id AS userId,name FROM room_members WHERE room_id=? ORDER BY joined_at").bind(roomId).all<{userId:string;name:string}>();
+    const assignments=round?await listRecords<any>(env,"duo_assignments",roomId):[];
+    const current=round?assignments.filter(a=>a.roundId===round.id):[];
+    if (method==="GET") {
+      const own=current.find(a=>a.userId===user.id)||null;
+      const partner=own?.partnerId?current.find(a=>a.userId===own.partnerId):null;
+      return json({round:round?{id:round.id,createdAt:round.createdAt}:null,assignment:own,partnerCompleted:!own?.partnerId||!!partner?.completed,roundComplete:current.length>0&&current.every(a=>a.completed),completedCount:current.filter(a=>a.completed).length,totalMembers:current.length||members.results?.length||0});
+    }
+    if (method==="POST") {
+      const input=await body(request);
+      if (input.action==="complete") {
+        const targetRound=String(input.roundId||"");
+        const assignment=await getRecord<any>(env,"duo_assignments",targetRound+"_"+user.id);
+        if (!assignment || assignment.roomId!==roomId) return json({error:"duo_assignment_not_found"},404);
+        const updated={...assignment,completed:true,completedAt:Date.now()};
+        await saveRecord(env,"duo_assignments",updated);
+        return json({assignment:updated});
+      }
+      if (input.action!=="draw") return json({error:"duo_action_invalid"},400);
+      const list=members.results||[];
+      if (list.length<2) return json({error:"duo_needs_two_members"},400);
+      if (round && (!current.length || !current.every(a=>a.completed))) return json({error:"duo_round_still_active"},409);
+      const next={id:crypto.randomUUID(),roomId,createdAt:Date.now()};
+      await saveRecord(env,"duo_rounds",next);
+      const shuffled=list.slice().sort(()=>Math.random()-.5);
+      const deck=["Trouvez trois points communs inattendus.","Inventez une poignée de main secrète.","Faites découvrir une chanson qui raconte quelque chose de vous.","Racontez chacun un souvenir drôle.","Trouvez un défi photo à réussir ensemble."];
+      const solo=["Repère une personne avec qui tu as un point commun inattendu.","Choisis une chanson qui résume ton humeur.","Trouve une question qui pourrait lancer une conversation mémorable."];
+      for(let i=0;i<shuffled.length;i+=2) {
+        const first=shuffled[i], second=shuffled[i+1];
+        const mission=second?deck[Math.floor(Math.random()*deck.length)]:solo[Math.floor(Math.random()*solo.length)];
+        await saveRecord(env,"duo_assignments",{id:next.id+"_"+first.userId,roomId,roundId:next.id,userId:first.userId,partnerId:second?.userId||null,partnerName:second?.name||"MISSION SOLO",missionText:mission,completed:false,createdAt:Date.now()});
+        if(second) await saveRecord(env,"duo_assignments",{id:next.id+"_"+second.userId,roomId,roundId:next.id,userId:second.userId,partnerId:first.userId,partnerName:first.name,missionText:mission,completed:false,createdAt:Date.now()});
+      }
+      const created=await getRecord<any>(env,"duo_assignments",next.id+"_"+user.id);
+      return json({round:next,assignment:created,partnerCompleted:false,roundComplete:false,completedCount:0,totalMembers:list.length},201);
+    }
+  }
+
+  // Whisper guesses reveal only after every other member has guessed.
+  const whisperGuess=path.match(/^\/api\/rooms\/([^/]+)\/whispers\/([^/]+)\/guess$/);
+  if (whisperGuess && method==="POST") {
+    const user=currentUser(request,env);
+    if (!user) return json({error:"authentication_required"},401);
+    const roomId=decodeURIComponent(whisperGuess[1]), messageId=decodeURIComponent(whisperGuess[2]);
+    if (!await isRoomMember(env,roomId,user.id)) return json({error:"room_access_denied"},403);
+    const message=await getRecord<any>(env,"room_whispers",messageId);
+    if (!message || message.roomId!==roomId) return json({error:"whisper_not_found"},404);
+    if (message.authorId===user.id) return json({error:"cannot_guess_own_whisper"},400);
+    const input=await body(request), guessedAuthorId=String(input.guessedAuthorId||"");
+    if (!await isRoomMember(env,roomId,guessedAuthorId)) return json({error:"guess_target_invalid"},400);
+    const id=messageId+"_"+user.id;
+    await saveRecord(env,"room_whisper_guesses",{id,roomId,messageId,guesserId:user.id,guessedAuthorId,createdAt:Date.now()});
+    return json({ok:true});
+  }
+
+  // Group vote round state and submissions.
+  const voteBase=path.match(/^\/api\/rooms\/([^/]+)\/group-vote$/);
+  const voteAction=path.match(/^\/api\/rooms\/([^/]+)\/group-vote\/([^/]+)\/(vote|predict|reveal)$/);
+  if (voteBase || voteAction) {
+    const user=currentUser(request,env);
+    if (!user) return json({error:"authentication_required"},401);
+    const roomId=decodeURIComponent((voteBase||voteAction)![1]);
+    if (!await isRoomMember(env,roomId,user.id)) return json({error:"room_access_denied"},403);
+    const memberRows=await env.DB.prepare("SELECT user_id AS userId,name FROM room_members WHERE room_id=?").bind(roomId).all<{userId:string;name:string}>();
+    const members=memberRows.results||[];
+    const rounds=await listRecords<any>(env,"group_vote_rounds",roomId);
+    const round=rounds.sort((a,b)=>b.createdAt-a.createdAt)[0]||null;
+    const votes=round?await listRecords<any>(env,"group_votes",roomId):[];
+    const predictions=round?await listRecords<any>(env,"group_vote_predictions",roomId):[];
+    const rv=votes.filter(v=>v.roundId===round?.id), rp=predictions.filter(v=>v.roundId===round?.id);
+    if (voteBase && method==="GET") {
+      const participants=round?.participantIds||members.map(m=>m.userId);
+      const ownVote=rv.find(v=>v.voterId===user.id), ownPrediction=rp.find(v=>v.voterId===user.id);
+      const totals=members.filter(m=>participants.includes(m.userId)).map(m=>({...m,count:rv.filter(v=>v.targetId===m.userId).length,predictedCount:rp.filter(v=>v.predictedTargetId===m.userId).length}));
+      const max=Math.max(0,...totals.map(t=>t.count)), winners=totals.filter(t=>t.count===max&&max>0).map(t=>t.userId);
+      const results=round?.status==="revealed"?totals.map(t=>({...t,correctPredictors:rp.filter(p=>p.predictedTargetId===t.userId&&winners.includes(t.userId)).map(p=>members.find(m=>m.userId===p.voterId)?.name||"Un membre")})).sort((a,b)=>b.count-a.count):[];
+      return json({round,voteCount:rv.length,predictionCount:rp.length,totalMembers:totals.length,participantIds:participants,isParticipant:participants.includes(user.id),myVoteTargetId:ownVote?.targetId||null,myPredictionTargetId:ownPrediction?.predictedTargetId||null,correctPredictionCount:round?.status==="revealed"?rp.filter(p=>winners.includes(p.predictedTargetId)).length:0,results});
+    }
+    if (voteBase && method==="POST") {
+      const input=await body(request), prompt=String(input.prompt||"").trim().slice(0,240);
+      if (!prompt) return json({error:"group_vote_prompt_required"},400);
+      if (members.length<2) return json({error:"group_vote_needs_two_members"},400);
+      if (round?.status==="open") return json({round});
+      const next={id:roomId+"_current",roomId,prompt,createdBy:user.id,participantIds:members.map(m=>m.userId),status:"open",createdAt:Date.now()};
+      await saveRecord(env,"group_vote_rounds",next);
+      return json({round:next},201);
+    }
+    if (voteAction && method==="POST") {
+      if (!round || round.id!==decodeURIComponent(voteAction[2])) return json({error:"group_vote_not_found"},404);
+      if (round.status!=="open") return json({error:"group_vote_closed"},409);
+      const action=voteAction[3], input=await body(request), id=round.id+"_"+user.id;
+      if (action==="reveal") {
+        if (members.some(m=>!rv.some(v=>v.voterId===m.userId))||members.some(m=>!rp.some(p=>p.voterId===m.userId))) return json({error:"group_vote_waiting_for_everyone"},409);
+        await saveRecord(env,"group_vote_rounds",{...round,status:"revealed",revealedAt:Date.now()}); return json({ok:true});
+      }
+      const target=String(action==="vote"?input.targetId:input.predictedTargetId||"");
+      if (!members.some(m=>m.userId===target)) return json({error:"group_vote_target_invalid"},400);
+      if (action==="predict"&&!rv.some(v=>v.voterId===user.id)) return json({error:"group_vote_required_before_prediction"},409);
+      const table=action==="vote"?"group_votes":"group_vote_predictions";
+      if (await getRecord<any>(env,table,id)) return json({error:"group_vote_already_cast"},409);
+      await saveRecord(env,table,action==="vote"?{id,roomId,roundId:round.id,voterId:user.id,targetId:target,createdAt:Date.now()}:{id,roomId,roundId:round.id,voterId:user.id,predictedTargetId:target,createdAt:Date.now()});
+      return json({ok:true});
+    }
+  }
+
+  // Realtime subscription endpoints are accepted for compatibility; the client polls room state.
+  if ((path==="/api/subscriptions" || path==="/api/subscriptions/remove") && method==="POST") {
+    const user=currentUser(request,env);
+    if (!user) return json({error:"authentication_required"},401);
+    const input=await body(request);
+    if (input.entity_type!=="room" || !input.entity_id || !await isRoomMember(env,String(input.entity_id),user.id)) return json({error:"invalid_subscription"},400);
+    return json({ok:true});
+  }
+
   // All application endpoints are intentionally gated until their complete,
   // permission-checked Cloudflare implementation is ported. Never fake success.
   if (path.startsWith("/api/")) {
