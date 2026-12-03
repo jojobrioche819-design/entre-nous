@@ -1,6 +1,6 @@
 interface Env {
   DB: D1Database;
-  PHOTOS: R2Bucket;
+  PHOTOS?: R2Bucket;
   APP_ENV?: string;
 }
 
@@ -486,6 +486,59 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
       if (await getRecord<any>(env,table,id)) return json({error:"group_vote_already_cast"},409);
       await saveRecord(env,table,action==="vote"?{id,roomId,roundId:round.id,voterId:user.id,targetId:target,createdAt:Date.now()}:{id,roomId,roundId:round.id,voterId:user.id,predictedTargetId:target,createdAt:Date.now()});
       return json({ok:true});
+    }
+  }
+
+
+  // Photo storage uses the optional R2 binding. No bucket or billing is activated
+  // by this code; uploads stay unavailable until the owner explicitly configures it.
+  const photoUpload = path.match(/^\/api\/rooms\/([^/]+)\/photos$/);
+  const photoUrl = path.match(/^\/api\/rooms\/([^/]+)\/photo-url$/);
+  if ((photoUpload && method === "POST") || (photoUrl && method === "GET")) {
+    const user = await currentUser(request, env);
+    if (!user) return json({ error: "authentication_required" }, 401);
+    const roomId = decodeURIComponent((photoUpload || photoUrl)![1]);
+    if (!await isRoomMember(env, roomId, user.id)) return json({ error: "room_access_denied" }, 403);
+    if (!env.PHOTOS) return json({ error: "photo_storage_not_configured", message: "Le stockage photo sera activé après configuration du bucket gratuit." }, 503);
+    if (photoUpload && method === "POST") {
+      const input = await body(request);
+      const contentType = String(input.contentType || "");
+      if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) return json({ error: "image_type_not_allowed" }, 400);
+      const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(input.data || ""));
+      if (!match || match[1] !== contentType) return json({ error: "invalid_image_data" }, 400);
+      const encoded = match[2];
+      if (encoded.length > 5600000) return json({ error: "image_too_large_max_4mb" }, 413);
+      const binary = atob(encoded);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      if (bytes.byteLength > 4 * 1024 * 1024) return json({ error: "image_too_large_max_4mb" }, 413);
+      const extension = contentType === "image/jpeg" ? "jpg" : contentType.split("/")[1];
+      const objectKey = "rooms/" + roomId + "/photos/" + crypto.randomUUID() + "." + extension;
+      // Hard storage ceiling of 8 GiB per application, below the 10 GB-month
+      // R2 free storage allowance. Existing data is never automatically deleted.
+      const listed = await env.PHOTOS.list({ prefix: "rooms/" });
+      const storedBytes = listed.objects.reduce((sum, object) => sum + object.size, 0);
+      if (listed.truncated || storedBytes + bytes.byteLength > 8 * 1024 * 1024 * 1024) {
+        return json({ error: "photo_storage_limit_reached", message: "La capacité photo gratuite prévue pour l'application est atteinte." }, 507);
+      }
+      await env.PHOTOS.put(objectKey, bytes, { httpMetadata: { contentType }, customMetadata: { roomId, uploadedBy: user.id } });
+      const member = await env.DB.prepare("SELECT name FROM room_members WHERE room_id=? AND user_id=?").bind(roomId,user.id).first<{name:string}>();
+      const post = { id: crypto.randomUUID(), roomId, userId: user.id, name: member?.name || user.name, kind: "photo", prompt: String(input.prompt || "Défi photo").trim().slice(0,240), answer: "PHOTO:" + objectKey, createdAt: Date.now() };
+      try { await saveRecord(env, "room_posts", post); }
+      catch { await env.PHOTOS.delete(objectKey); return json({ error: "photo_post_failed" }, 500); }
+      return json({ post, photoUrl: "data:" + contentType + ";base64," + encoded }, 201);
+    }
+    if (photoUrl && method === "GET") {
+      const objectKey = url.searchParams.get("path") || "";
+      if (!objectKey.startsWith("rooms/" + roomId + "/photos/") || objectKey.includes("..")) return json({ error: "photo_access_denied" }, 403);
+      const object = await env.PHOTOS.get(objectKey);
+      if (!object) return json({ error: "photo_not_found" }, 404);
+      const contentType = object.httpMetadata?.contentType || "application/octet-stream";
+      if (!["image/jpeg","image/png","image/webp"].includes(contentType)) return json({ error: "photo_type_invalid" }, 415);
+      const bytes = new Uint8Array(await object.arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return json({ url: "data:" + contentType + ";base64," + btoa(binary) });
     }
   }
 
