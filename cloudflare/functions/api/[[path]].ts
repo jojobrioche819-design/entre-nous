@@ -206,7 +206,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     const code = decodeURIComponent(inviteMatch[1]);
     const invite = await env.DB.prepare("SELECT i.room_id AS roomId,i.expires_at AS expiresAt,r.title FROM invites i JOIN rooms r ON r.id=i.room_id WHERE i.code=?").bind(code).first<{roomId:string;expiresAt:number|null;title:string}>();
     if (!invite || (invite.expiresAt && invite.expiresAt < Date.now())) return json({error:"invite_not_found"},404);
-    return json({context:{roomId:invite.roomId},room:{id:invite.roomId,title:invite.title}});
+    return json({status:"open",context:{roomId:invite.roomId},room:{id:invite.roomId,title:invite.title}});
   }
   if (inviteMatch && inviteMatch[2] === "join" && method === "POST") {
     const user = await currentUser(request,env);
