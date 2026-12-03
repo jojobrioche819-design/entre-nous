@@ -163,6 +163,10 @@ function shuffleForGroup<T>(items: T[], groupId: string, salt: string): T[] {
 
 function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authName, setAuthName] = useState('');
   const [loading, setLoading] = useState(true);
   const [pseudo, setPseudo] = useState('');
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -933,15 +937,15 @@ function App() {
       .catch(() => setInviteStatus('Invitation introuvable ou expirée.'));
   }, [pendingInvite, user]);
 
-  async function signIn() {
+  async function signIn(event: React.FormEvent) {
+    event.preventDefault();
     setBusy(true);
     setNotice('');
     try {
-      await auth.signInWithRedirect();
-    } catch {
-      setNotice(
-        'La connexion n’a pas démarré. Vérifie les cookies et réessaie.'
-      );
+      await auth.authenticate(authEmail, authPassword, authMode === 'register' ? authName : undefined);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Impossible de se connecter pour le moment.';
+      setNotice(message);
       setBusy(false);
     }
   }
@@ -1279,17 +1283,19 @@ function App() {
               plus de nous.
             </span>
           </div>
-          <button
-            className="primary-button sign-button"
-            onClick={signIn}
-            disabled={busy}
-          >
-            <LogIn size={18} /> Se connecter pour jouer{' '}
-            <ArrowUpRight size={18} />
-          </button>
-          <p className="fineprint">
-            Connexion sécurisée · Tes salons restent privés
-          </p>
+          <form onSubmit={signIn} className="auth-form" style={{display:'grid',gap:12,width:'100%',maxWidth:380,margin:'0 auto'}}>
+            <div style={{display:'flex',gap:8,justifyContent:'center'}}>
+              <button type="button" className={authMode==='login'?'primary-button':'secondary-button'} onClick={()=>setAuthMode('login')}>Connexion</button>
+              <button type="button" className={authMode==='register'?'primary-button':'secondary-button'} onClick={()=>setAuthMode('register')}>Créer un compte</button>
+            </div>
+            {authMode==='register' && <input aria-label="Pseudo" placeholder="Ton prénom ou pseudo" autoComplete="nickname" maxLength={24} required value={authName} onChange={event=>setAuthName(event.target.value)} style={{padding:'13px 15px',borderRadius:12,border:'1px solid rgba(255,255,255,.24)',background:'rgba(255,255,255,.10)',color:'inherit',font:'inherit',width:'100%',boxSizing:'border-box'}} />}
+            <input aria-label="Adresse e-mail" type="email" placeholder="Adresse e-mail" autoComplete="email" required value={authEmail} onChange={event=>setAuthEmail(event.target.value)} style={{padding:'13px 15px',borderRadius:12,border:'1px solid rgba(255,255,255,.24)',background:'rgba(255,255,255,.10)',color:'inherit',font:'inherit',width:'100%',boxSizing:'border-box'}} />
+            <input aria-label="Mot de passe" type="password" placeholder="Mot de passe (10 caractères minimum)" autoComplete={authMode==='register'?'new-password':'current-password'} minLength={authMode==='register'?10:1} required value={authPassword} onChange={event=>setAuthPassword(event.target.value)} style={{padding:'13px 15px',borderRadius:12,border:'1px solid rgba(255,255,255,.24)',background:'rgba(255,255,255,.10)',color:'inherit',font:'inherit',width:'100%',boxSizing:'border-box'}} />
+            <button className="primary-button sign-button" type="submit" disabled={busy}>
+              <LogIn size={18} /> {busy?'Connexion…':authMode==='register'?'Créer mon compte':'Se connecter pour jouer'} <ArrowUpRight size={18} />
+            </button>
+          </form>
+          <p className="fineprint">Compte privé · Tes salons restent accessibles sur cet appareil et les suivants</p>
         </section>
         {notice && <div className="toast">{notice}</div>}
       </main>
