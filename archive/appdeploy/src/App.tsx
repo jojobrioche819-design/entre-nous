@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, auth, invitesClient, ws } from '@appdeploy/client';
-import type { AuthUser } from '@appdeploy/client';
+import { api, auth, invitesClient, ws } from './cloudflare-client';
+import type { AuthUser } from './cloudflare-client';
 import {
   ArrowLeft,
   ArrowUpRight,
