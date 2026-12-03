@@ -101,6 +101,59 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     return json({ ok:true });
   }
 
+
+  if (path === "/api/rooms" && method === "GET") {
+    const user = await currentUser(request, env);
+    if (!user) return json({ error: "authentication_required" }, 401);
+    const result = await env.DB.prepare(
+      "SELECT r.id, r.title, r.owner_id AS ownerId, r.created_at AS createdAt, COUNT(DISTINCT m.user_id) AS memberCount, COUNT(DISTINCT p.id) AS interactionCount FROM rooms r JOIN room_members mine ON mine.room_id = r.id AND mine.user_id = ? LEFT JOIN room_members m ON m.room_id = r.id LEFT JOIN app_records p ON p.room_id = r.id AND p.table_name = 'room_posts' GROUP BY r.id ORDER BY r.created_at DESC"
+    ).bind(user.id).all();
+    return json({ rooms: result.results || [] });
+  }
+
+  if (path === "/api/rooms" && method === "POST") {
+    const user = await currentUser(request, env);
+    if (!user) return json({ error: "authentication_required" }, 401);
+    const input = await body(request);
+    const title = String(input.title || "").trim().slice(0, 40);
+    const displayName = String(input.displayName || user.name || "Hôte").trim().slice(0, 24);
+    if (!title) return json({ error: "room_title_required" }, 400);
+    const id = crypto.randomUUID();
+    const createdAt = Date.now();
+    const inviteCode = bytesToHex(crypto.getRandomValues(new Uint8Array(4)).buffer).slice(0, 8).toUpperCase();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO rooms (id,title,owner_id,created_at) VALUES (?,?,?,?)").bind(id,title,user.id,createdAt),
+        env.DB.prepare("INSERT INTO room_members (id,room_id,user_id,name,joined_at) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),id,user.id,displayName,createdAt),
+        env.DB.prepare("INSERT INTO invites (code,room_id,created_by,created_at,expires_at) VALUES (?,?,?,?,?)").bind(inviteCode,id,user.id,createdAt,createdAt + 30 * 24 * 60 * 60 * 1000)
+      ]);
+    } catch {
+      return json({ error: "room_create_failed" }, 500);
+    }
+    return json({ room: { id, title, ownerId: user.id, createdAt, memberCount: 1, interactionCount: 0 }, inviteCode }, 201);
+  }
+
+  const roomMatch = path.match(/^\/api\/rooms\/([^/]+)$/);
+  if (roomMatch && method === "GET") {
+    const user = await currentUser(request, env);
+    if (!user) return json({ error: "authentication_required" }, 401);
+    const roomId = decodeURIComponent(roomMatch[1]);
+    const membership = await env.DB.prepare("SELECT name, joined_at AS joinedAt FROM room_members WHERE room_id = ? AND user_id = ?")
+      .bind(roomId,user.id).first<{name:string;joinedAt:number}>();
+    if (!membership) return json({ error: "room_not_found" }, 404);
+    const room = await env.DB.prepare("SELECT id,title,owner_id AS ownerId,created_at AS createdAt FROM rooms WHERE id = ?")
+      .bind(roomId).first<{id:string;title:string;ownerId:string;createdAt:number}>();
+    if (!room) return json({ error: "room_not_found" }, 404);
+    const [memberRows, postRows, reactionRows, commentRows] = await Promise.all([
+      env.DB.prepare("SELECT user_id AS userId,name,joined_at AS joinedAt FROM room_members WHERE room_id = ? ORDER BY joined_at").bind(roomId).all(),
+      env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_posts' ORDER BY created_at").bind(roomId).all<{payload:string}>(),
+      env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_post_reactions' ORDER BY created_at").bind(roomId).all<{payload:string}>(),
+      env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_post_comments' ORDER BY created_at").bind(roomId).all<{payload:string}>()
+    ]);
+    const parse = (rows: {payload:string}[] | undefined) => (rows || []).map(row => { try { return JSON.parse(row.payload); } catch { return null; } }).filter(Boolean);
+    return json({ room, members: memberRows.results || [], posts: parse(postRows.results), reactions: parse(reactionRows.results), comments: parse(commentRows.results) });
+  }
+
   // All application endpoints are intentionally gated until their complete,
   // permission-checked Cloudflare implementation is ported. Never fake success.
   if (path.startsWith("/api/")) {
