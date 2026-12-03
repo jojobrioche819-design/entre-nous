@@ -272,7 +272,19 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
       if (method === "GET") {
         let rows = await listRecords<any>(env,table,roomId);
         if (collection === "sealed-letters") rows = rows.filter(row => row.toUserId === user.id || row.fromUserId === user.id).map(row => row.toUserId === user.id ? {id:row.id,text:row.text,createdAt:row.createdAt,direction:"received"} : {id:row.id,text:row.text,createdAt:row.createdAt,toName:row.toName,direction:"sent"});
-        if (collection === "whispers") rows = rows.slice(-24).reverse();
+        if (collection === "whispers") {
+          rows = rows.slice(-24).reverse();
+          const memberRows = await env.DB.prepare("SELECT user_id AS userId,name FROM room_members WHERE room_id=?").bind(roomId).all<{userId:string;name:string}>();
+          const roomMembers = memberRows.results || [];
+          const guesses = await listRecords<any>(env,"room_whisper_guesses",roomId);
+          rows = rows.map(message => {
+            const messageGuesses = guesses.filter(g => g.messageId === message.id);
+            const eligible = roomMembers.filter(m => m.userId !== message.authorId);
+            const revealed = eligible.length === 0 || eligible.every(m => messageGuesses.some(g => g.guesserId === m.userId));
+            const results = revealed ? roomMembers.map(m => ({userId:m.userId,name:m.name,count:messageGuesses.filter(g => g.guessedAuthorId === m.userId).length})).filter(v => v.count > 0).sort((a,b) => b.count-a.count) : [];
+            return {id:message.id,kind:message.kind,text:message.text,createdAt:message.createdAt,isMine:message.authorId===user.id,guessCount:messageGuesses.length,totalGuessers:eligible.length,myGuessTargetId:messageGuesses.find(g=>g.guesserId===user.id)?.guessedAuthorId||null,authorRevealed:revealed,authorName:revealed?message.authorName:null,results};
+          });
+        }
         if (collection === "museum" || collection === "bonds") rows = rows.slice(-100).reverse();
         return json({[collection === "sealed-letters" ? "letters" : collection === "museum" ? "memories" : collection === "whispers" ? "messages" : "bonds"]:rows});
       }
@@ -410,8 +422,12 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     if (!message || message.roomId!==roomId) return json({error:"whisper_not_found"},404);
     if (message.authorId===user.id) return json({error:"cannot_guess_own_whisper"},400);
     const input=await body(request), guessedAuthorId=String(input.guessedAuthorId||"");
-    if (!await isRoomMember(env,roomId,guessedAuthorId)) return json({error:"guess_target_invalid"},400);
+    if (guessedAuthorId===user.id || !await isRoomMember(env,roomId,guessedAuthorId)) return json({error:"guess_target_invalid"},400);
     const id=messageId+"_"+user.id;
+    if (await getRecord<any>(env,"room_whisper_guesses",id)) return json({error:"whisper_guess_already_cast"},409);
+    const memberRows=await env.DB.prepare("SELECT user_id AS userId FROM room_members WHERE room_id=? AND user_id<>?").bind(roomId,message.authorId).all<{userId:string}>();
+    const guesses=await listRecords<any>(env,"room_whisper_guesses",roomId);
+    if ((memberRows.results||[]).every(m=>guesses.some(g=>g.messageId===messageId&&g.guesserId===m.userId))) return json({error:"whisper_already_revealed"},409);
     await saveRecord(env,"room_whisper_guesses",{id,roomId,messageId,guesserId:user.id,guessedAuthorId,createdAt:Date.now()});
     return json({ok:true});
   }
