@@ -40,7 +40,8 @@ export const auth = {
     if (!token()) return null;
     try {
       const response = await api.get<{ user: AuthUser }>('/api/auth/me');
-      return response.data.user;
+      const account = response.data.user as any;
+      return { userId: account.userId || account.id, name: account.name || account.display_name, email: account.email };
     } catch {
       localStorage.removeItem(TOKEN_KEY);
       return null;
