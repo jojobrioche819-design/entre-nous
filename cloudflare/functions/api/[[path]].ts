@@ -516,11 +516,16 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
       const objectKey = "rooms/" + roomId + "/photos/" + crypto.randomUUID() + "." + extension;
       // Hard storage ceiling of 8 GiB per application, below the 10 GB-month
       // R2 free storage allowance. Existing data is never automatically deleted.
-      const listed = await env.PHOTOS.list({ prefix: "rooms/" });
-      const storedBytes = listed.objects.reduce((sum, object) => sum + object.size, 0);
-      if (listed.truncated || storedBytes + bytes.byteLength > 8 * 1024 * 1024 * 1024) {
-        return json({ error: "photo_storage_limit_reached", message: "La capacité photo gratuite prévue pour l'application est atteinte." }, 507);
-      }
+      let storedBytes = 0;
+      let cursor: string | undefined;
+      do {
+        const listed = await env.PHOTOS.list({ prefix: "rooms/", limit: 1000, cursor });
+        for (const object of listed.objects) storedBytes += object.size;
+        if (storedBytes + bytes.byteLength > 8 * 1024 * 1024 * 1024) {
+          return json({ error: "photo_storage_limit_reached", message: "La capacité photo gratuite prévue pour l'application est atteinte." }, 507);
+        }
+        cursor = listed.truncated ? listed.cursor : undefined;
+      } while (cursor);
       await env.PHOTOS.put(objectKey, bytes, { httpMetadata: { contentType }, customMetadata: { roomId, uploadedBy: user.id } });
       const member = await env.DB.prepare("SELECT name FROM room_members WHERE room_id=? AND user_id=?").bind(roomId,user.id).first<{name:string}>();
       const post = { id: crypto.randomUUID(), roomId, userId: user.id, name: member?.name || user.name, kind: "photo", prompt: String(input.prompt || "Défi photo").trim().slice(0,240), answer: "PHOTO:" + objectKey, createdAt: Date.now() };
