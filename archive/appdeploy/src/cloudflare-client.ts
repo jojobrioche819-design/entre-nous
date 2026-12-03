@@ -47,6 +47,13 @@ export const auth = {
       return null;
     }
   },
+  async authenticate(email: string, password: string, name?: string): Promise<void> {
+    const response = name
+      ? await api.post<{ token: string }>('/api/auth/register', { email, password, name })
+      : await api.post<{ token: string }>('/api/auth/login', { email, password });
+    localStorage.setItem(TOKEN_KEY, response.data.token);
+    window.location.reload();
+  },
   async signInWithRedirect(): Promise<void> {
     const mode = window.prompt('ENTRE NOUS\\n1 — Se connecter\\n2 — Créer un compte', '1');
     if (!mode) return;
