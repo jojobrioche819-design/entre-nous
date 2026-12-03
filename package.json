@@ -6,7 +6,7 @@
   "scripts": {
     "build": "vite build --config archive/appdeploy/vite.config.ts archive/appdeploy",
     "preview": "vite preview --config archive/appdeploy/vite.config.ts --host 0.0.0.0",
-    "typecheck": "tsc --noEmit -p archive/appdeploy/tsconfig.json --noUnusedLocals false --noUnusedParameters false"
+    "typecheck": "tsc --noEmit -p archive/appdeploy/tsconfig.json --noUnusedLocals false --noUnusedParameters false && tsc --noEmit -p cloudflare/tsconfig.json"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^6.0.0",
