@@ -17,6 +17,13 @@ async function digest(value: string): Promise<string> {
   return bytesToHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
 }
 
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let difference = 0;
+  for (let i = 0; i < a.length; i++) difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return difference === 0;
+}
+
 async function passwordHash(password: string, salt: string): Promise<string> {
   const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: new TextEncoder().encode(salt), iterations: 310000, hash: "SHA-256" }, material, 256);
@@ -103,7 +110,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     const password = String(input.password || "");
     const user = await env.DB.prepare("SELECT id,email,display_name,password_salt,password_hash FROM users WHERE email = ?")
       .bind(email).first<{id:string;email:string;display_name:string;password_salt:string;password_hash:string}>();
-    if (!user || await passwordHash(password,user.password_salt) !== user.password_hash) {
+    if (!user || !constantTimeEqual(await passwordHash(password,user.password_salt),user.password_hash)) {
       return json({ error: "invalid_credentials", message: "Adresse e-mail ou mot de passe incorrect." }, 401);
     }
     const token = bytesToHex(crypto.getRandomValues(new Uint8Array(32)).buffer);
