@@ -5,11 +5,9 @@ pages_build_output_dir = "../archive/appdeploy/dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "entre-nous"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "f444ba00-5018-4e8d-95d6-55ef13a21eed"
 
-[[r2_buckets]]
-binding = "PHOTOS"
-bucket_name = "entre-nous-photos"
+# R2 binding will be added only after its usage-based billing activation is explicitly approved.
 
 [vars]
 APP_ENV = "production"
