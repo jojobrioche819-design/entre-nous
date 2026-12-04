@@ -211,14 +211,44 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     const roomId = decodeURIComponent(roomAction[1]);
     if (!await isRoomMember(env,roomId,user.id)) return json({error:"room_access_denied"},403);
     if (roomAction[2] === "leave") {
-      await env.DB.prepare("DELETE FROM room_members WHERE room_id = ? AND user_id = ?").bind(roomId,user.id).run();
-      return json({ok:true});
+            const room = await env.DB.prepare("SELECT owner_id AS ownerId FROM rooms WHERE id = ?").bind(roomId).first<{ownerId:string}>();
+            await env.DB.prepare("DELETE FROM room_members WHERE room_id = ? AND user_id = ?").bind(roomId,user.id).run();
+            const remaining = await env.DB.prepare("SELECT user_id AS userId FROM room_members WHERE room_id = ? ORDER BY joined_at LIMIT 1").bind(roomId).first<{userId:string}>();
+            if (!remaining) {
+                      await env.DB.prepare("DELETE FROM rooms WHERE id = ?").bind(roomId).run();
+                      await env.DB.prepare("DELETE FROM app_records WHERE room_id = ?").bind(roomId).run();
+                      await env.DB.prepare("DELETE FROM invites WHERE room_id = ?").bind(roomId).run();
+            } else if (room && room.ownerId === user.id) {
+                      await env.DB.prepare("UPDATE rooms SET owner_id = ? WHERE id = ?").bind(remaining.userId, roomId).run();
+            }
+            return json({ok:true});
     }
     const code = bytesToHex(crypto.getRandomValues(new Uint8Array(8)).buffer).toUpperCase();
     const now = Date.now();
     await env.DB.prepare("INSERT INTO invites (code,room_id,created_by,created_at,expires_at) VALUES (?,?,?,?,?)").bind(code,roomId,user.id,now,now+30*24*60*60*1000).run();
     return json({code});
   }
+  const roomManage = path.match(/^\/api\/rooms\/([^/]+)\/(kick|delete)$/);
+      if (roomManage && method === "POST") {
+            const user = await currentUser(request,env);
+            if (!user) return json({error:"authentication_required"},401);
+            const roomId = decodeURIComponent(roomManage[1]);
+            const room = await env.DB.prepare("SELECT owner_id AS ownerId FROM rooms WHERE id = ?").bind(roomId).first<{ownerId:string}>();
+            if (!room || room.ownerId === user.id) return json({error:"room_owner_only"},403);
+            if (roomManage[2] === "kick") {
+                    const input = await body(request);
+                    const targetId = String(input.userId || "");
+                    if (!targetId || targetId === user.id) return json({error:"room_kick_invalid"},400);
+                    await env.DB.prepare("DELETE FROM room_members WHERE room_id = ? AND user_id = ?").bind(roomId,targetId).run();
+                    return json({ok:true});
+            }
+            await env.DB.prepare("DELETE FROM rooms WHERE id = ?").bind(roomId).run();
+            await env.DB.prepare("DELETE FROM room_members WHERE room_id = ?").bind(roomId).run();
+            await env.DB.prepare("DELETE FROM app_records WHERE room_id = ?").bind(roomId).run();
+            await env.DB.prepare("DELETE FROM invites WHERE room_id = ?").bind(roomId).run();
+            return json({ok:true});
+      }
+
 
   const inviteMatch = path.match(/^\/api\/invites\/([^/]+)(?:\/(join))?$/);
   if (inviteMatch && method === "GET") {
@@ -240,6 +270,31 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     return json({roomId:invite.roomId});
   }
 
+  // Tour de parole partagé : un seul tirage visible par tout le salon.
+    const speakingTurnRoute = path.match(/^\/api\/rooms\/([^/]+)\/speaking-turn(?:\/(done))?$/);
+    if (speakingTurnRoute) {
+          const user = await currentUser(request,env);
+          if (!user) return json({error:"authentication_required"},401);
+          const roomId = decodeURIComponent(speakingTurnRoute[1]);
+          if (!await isRoomMember(env,roomId,user.id)) return json({error:"room_access_denied"},403);
+          if (method === "GET") {
+                  const turn = await getRecord<any>(env,"room_speaking_turn",roomId);
+                  return json({turn: turn || null});
+          }
+          if (method === "POST" && !speakingTurnRoute[2]) {
+                  const input = await body(request);
+                  const speakerId = String(input.speakerId || "");
+                  const member = await env.DB.prepare("SELECT name FROM room_members WHERE room_id = ? AND user_id = ?").bind(roomId,speakerId).first<{name:string}>();
+                  if (!member) return json({error:"speaking_turn_target_invalid"},400);
+                  const turn = {id:roomId, roomId, speakerId, speakerName:member.name, drawnBy:user.id, drawnAt:Date.now()};
+                  await saveRecord(env,"room_speaking_turn",turn);
+                  return json({turn},201);
+          }
+          if (method === "POST" && speakingTurnRoute[2] === "done") {
+                  await removeRecord(env,"room_speaking_turn",roomId);
+                  return json({ok:true});
+          }
+    }
   // Posts, reactions, comments and social records. Every operation is scoped to a room membership.
   const postReaction = path.match(/^\/api\/rooms\/([^/]+)\/posts\/([^/]+)\/reactions$/);
   const postComment = path.match(/^\/api\/rooms\/([^/]+)\/posts\/([^/]+)\/comments$/);
@@ -322,7 +377,10 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
           if (!targetId || targetId===user.id || !["quality","memory","thanks"].includes(kind) || text.length<3 || text.length>180) return json({error:"bond_invalid"},400);
           const target=await env.DB.prepare("SELECT name FROM room_members WHERE room_id=? AND user_id=?").bind(roomId,targetId).first<{name:string}>();
           if (!target) return json({error:"bond_target_not_member"},404);
-          const record={id:crypto.randomUUID(),roomId,fromUserId:user.id,fromName:me?.name||user.name,toUserId:targetId,toName:target.name,kind,text,createdAt:now};
+        const existingBonds = await listRecords<any>(env, table, roomId);
+                  const pairBonds = existingBonds.filter(b => (b.fromUserId === user.id && b.toUserId === targetId) || (b.fromUserId === targetId && b.toUserId === user.id)).length;
+                  if (pairBonds >= 5) return json({error:"bond_limit_reached", message :"Vous avez déjà 5 liens entre vous deux."},409);
+                  const record={id:crypto.randomUUID(),roomId,fromUserId:user.id,fromName:me?.name||user.name,toUserId:targetId,toName:target.name,kind,text,createdAt:now};
           await saveRecord(env,table,record); return json({bond:record},201);
         }
         if (collection === "sealed-letters") {
