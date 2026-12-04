@@ -476,7 +476,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
       if (round.status!=="open") return json({error:"group_vote_closed"},409);
       const action=voteAction[3], input=await body(request), id=round.id+"_"+user.id;
       if (action==="reveal") {
-        const participants=round.participantIds||members.map(m=>m.userId); if (participants.some(pid=>!rv.some(v=>v.voterId===pid))||participants.some(pid=>!rp.some(p=>p.voterId===pid))) return json({error:"group_vote_waiting_for_everyone"},409);
+        const participants=round.participantIds||members.map(m=>m.userId); if (participants.some((pid:string)=>!rv.some(v=>v.voterId===pid))||participants.some((pid:string)=>!rp.some(p=>p.voterId===pid))) return json({error:"group_vote_waiting_for_everyone"},409);
         await saveRecord(env,"group_vote_rounds",{...round,status:"revealed",revealedAt:Date.now()}); return json({ok:true});
       }
       if (!(round.participantIds||members.map(m=>m.userId)).includes(user.id)) return json({error:"group_vote_not_a_participant"},403);const target=String(action==="vote"?input.targetId:input.predictedTargetId||"");
