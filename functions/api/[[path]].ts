@@ -30,6 +30,21 @@ async function passwordHash(password: string, salt: string): Promise<string> {
   return bytesToHex(bits);
 }
 
+// Limitation du nombre de tentatives par adresse IP, fenêtre de 15 minutes.
+// La table rate_limits est crée à la première utilisation, sans migration manuelle.
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+function clientIp(request: Request): string {
+  return request.headers.get("CF-Connecting-IP") || "unknown";
+}
+async function checkRateLimit(env: Env, key: string, max: number): Promise<boolean> {
+  const now = Date.now();
+  const windowStart = now - (now % RATE_LIMIT_WINDOW_MS);
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS rate_limits (key TEXT, window_start INTEGER, count INTEGER, PRIMARY KEY(key, window_start))").run();
+  const row = await env.DB.prepare("SELECT count FROM rate_limits WHERE key = ? AND window_start = ?").bind(key, windowStart).first<{count:number}>();
+  const count = (row?.count || 0) + 1;
+  await env.DB.prepare("INSERT INTO rate_limits (key, window_start, count) VALUES (?,?,?) ON CONFLICT(key, window_start) DO UPDATE SET count = excluded.count").bind(key, windowStart, count).run();
+  return count <= max;
+}
 async function body(request: Request): Promise<Record<string, unknown>> {
   try { return await request.json() as Record<string, unknown>; } catch { return {}; }
 }
@@ -83,6 +98,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
 
   if (path === "/api/auth/register" && method === "POST") {
     const input = await body(request);
+    if (!await checkRateLimit(env, "register:" + clientIp(request), 10)) return json({ error: "too_many_attempts", message: "Trop de tentatives, réessaie dans 15 minutes." }, 429);
     const email = String(input.email || "").trim().toLowerCase();
     const name = String(input.name || "").trim().slice(0, 24);
     const password = String(input.password || "");
@@ -108,13 +124,16 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     const input = await body(request);
     const email = String(input.email || "").trim().toLowerCase();
     const password = String(input.password || "");
+
+    if (!await checkRateLimit(env, "login:" + clientIp(request), 10)) return json({ error: "too_many_attempts", message: "Trop de tentatives, réessaie dans 15 minutes." }, 429);
     const user = await env.DB.prepare("SELECT id,email,display_name,password_salt,password_hash FROM users WHERE email = ?")
       .bind(email).first<{id:string;email:string;display_name:string;password_salt:string;password_hash:string}>();
-    if (!user || !constantTimeEqual(await passwordHash(password,user.password_salt),user.password_hash)) {
+    const hash = await passwordHash(password, user ? user.password_salt: "00000000000000000000000000000000000");
+    if (!user || !constantTimeEqual(hash, user.password_hash)) {
       return json({ error: "invalid_credentials", message: "Adresse e-mail ou mot de passe incorrect." }, 401);
     }
     const token = bytesToHex(crypto.getRandomValues(new Uint8Array(32)).buffer);
-    await env.DB.prepare("INSERT INTO sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)")
+    await env.DB.prepare("INSERT INTO sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?
       .bind(await digest(token),user.id,Date.now()+30*24*60*60*1000,Date.now()).run();
     return json({ user: { userId:user.id, name:user.display_name, email:user.email }, token });
   }
@@ -204,6 +223,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   const inviteMatch = path.match(/^\/api\/invites\/([^/]+)(?:\/(join))?$/);
   if (inviteMatch && method === "GET") {
     const code = decodeURIComponent(inviteMatch[1]);
+    if (!await checkRateLimit(env, "invite:" + clientIp(request), 30)) return json({error:"too_many_attempts"},429);
     const invite = await env.DB.prepare("SELECT i.room_id AS roomId,i.expires_at AS expiresAt,r.title FROM invites i JOIN rooms r ON r.id=i.room_id WHERE i.code=?").bind(code).first<{roomId:string;expiresAt:number|null;title:string}>();
     if (!invite || (invite.expiresAt && invite.expiresAt < Date.now())) return json({error:"invite_not_found"},404);
     return json({status:"open",context:{roomId:invite.roomId},room:{id:invite.roomId,title:invite.title}});
