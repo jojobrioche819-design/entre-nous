@@ -219,8 +219,8 @@ function App() {
   const [specialCard, setSpecialCard] = useState<(typeof specialCards)[number] | null>(null);
   const [specialCardIndex, setSpecialCardIndex] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('en-sound') !== 'off');
-  const [ambienceVolume, setAmbienceVolume] = useState(() => Number(localStorage.getItem('en-volume') || '34'));
-  const [effectVolume, setEffectVolume] = useState(() => Number(localStorage.getItem('en-effects') || '72'));
+  const [ambienceVolume, setAmbienceVolume] = useState(() => Number(localStorage.getItem('en-volume') || '60'));
+  const [effectVolume, setEffectVolume] = useState(() => Number(localStorage.getItem('en-effects') || '88'));
   const [showGuide, setShowGuide] = useState(false);
   const [showActivity, setShowActivity] = useState(false);
   const [showProgress, setShowProgress] = useState(false);
@@ -329,7 +329,7 @@ function App() {
       // accords qui évoluent et quelques notes cristallines très discrètes.
       const bus = context.createGain();
       bus.gain.setValueAtTime(0.0001, context.currentTime);
-      bus.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.24 * ambienceVolume / 100), context.currentTime + 2.8);
+      bus.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.5 * ambienceVolume / 100), context.currentTime + 2.8);
       bus.connect(masterGainRef.current || context.destination);
       ambienceGainRef.current = bus;
 
@@ -434,7 +434,7 @@ function App() {
         oscillator.type = kind === 'tap' ? 'sine' : 'triangle';
         oscillator.frequency.setValueAtTime(frequency, start);
         gain.gain.setValueAtTime(0.0001, start);
-        gain.gain.exponentialRampToValueAtTime(kind === 'tap' ? 0.035 : 0.07, start + 0.018);
+        gain.gain.exponentialRampToValueAtTime(kind === 'tap' ? 0.12 : 0.18, start + 0.018);
         gain.gain.exponentialRampToValueAtTime(0.0001, start + (kind === 'unlock' ? 0.34 : 0.22));
         oscillator.connect(gain);
         gain.connect(effectsGainRef.current || masterGainRef.current || context.destination);
@@ -464,7 +464,7 @@ function App() {
     const context = ensureAudio();
     if (context) {
       startAmbience();
-      if (ambienceGainRef.current) ambienceGainRef.current.gain.setTargetAtTime(next / 100 * 0.19, context.currentTime, 0.12);
+      if (ambienceGainRef.current) ambienceGainRef.current.gain.setTargetAtTime(next / 100 * 0.4, context.currentTime, 0.12);
     }
   }
 
@@ -1926,7 +1926,7 @@ function App() {
             </button>
           </div>
 
-          <div className="club-ready"><span>PRÊT À JOUER ?</span><i/> <ArrowUpRight size={22}/></div>
+          
           <button className="club-guide-trigger" type="button" onClick={() => setShowGuide(true)} aria-label="Ouvrir le grimoire"><BookOpen size={18}/><span>Tout savoir sur les activités et les règles</span><Sparkles size={16}/></button>
 
           {showCreate && <div className="create-card journey-form club-form">
@@ -1956,7 +1956,7 @@ function App() {
           <nav className="club-bottom-nav" aria-label="Navigation principale">
             <button className="active" aria-label="Accueil" title="Accueil" onClick={() => window.scrollTo({top:0,behavior:'smooth'})}><Heart size={22}/><small>Accueil</small></button>
             <button aria-label="Mes salons" title="Mes salons" onClick={() => document.getElementById('club-rooms')?.scrollIntoView({behavior:'smooth'})}><Users size={22}/><small>Salons</small></button>
-            <button aria-label="Mon activité" title="Mon activité" onClick={() => setShowActivity(true)}><Vote size={22}/><small>Activité</small></button>
+            <button aria-label="Raccourcis" title="Raccourcis" onClick={() => setShowActivity(true)}><Vote size={22}/><small>Raccourcis</small></button>
             <button aria-label="Mon profil" title="Mon profil" onClick={() => setShowProfile(true)}><Crown size={22}/><small>Profil</small></button>
           </nav>
         </section>
