@@ -149,7 +149,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     if (!title) return json({ error: "room_title_required" }, 400);
     const id = crypto.randomUUID();
     const createdAt = Date.now();
-    const inviteCode = bytesToHex(crypto.getRandomValues(new Uint8Array(4)).buffer).slice(0, 8).toUpperCase();
+    const inviteCode = bytesToHex(crypto.getRandomValues(new Uint8Array(8)).buffer).toUpperCase();
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO rooms (id,title,owner_id,created_at) VALUES (?,?,?,?)").bind(id,title,user.id,createdAt),
@@ -476,10 +476,10 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
       if (round.status!=="open") return json({error:"group_vote_closed"},409);
       const action=voteAction[3], input=await body(request), id=round.id+"_"+user.id;
       if (action==="reveal") {
-        if (members.some(m=>!rv.some(v=>v.voterId===m.userId))||members.some(m=>!rp.some(p=>p.voterId===m.userId))) return json({error:"group_vote_waiting_for_everyone"},409);
+        const participants=round.participantIds||members.map(m=>m.userId); if (participants.some(pid=>!rv.some(v=>v.voterId===pid))||participants.some(pid=>!rp.some(p=>p.voterId===pid))) return json({error:"group_vote_waiting_for_everyone"},409);
         await saveRecord(env,"group_vote_rounds",{...round,status:"revealed",revealedAt:Date.now()}); return json({ok:true});
       }
-      const target=String(action==="vote"?input.targetId:input.predictedTargetId||"");
+      if (!(round.participantIds||members.map(m=>m.userId)).includes(user.id)) return json({error:"group_vote_not_a_participant"},403);const target=String(action==="vote"?input.targetId:input.predictedTargetId||"");
       if (!members.some(m=>m.userId===target)) return json({error:"group_vote_target_invalid"},400);
       if (action==="predict"&&!rv.some(v=>v.voterId===user.id)) return json({error:"group_vote_required_before_prediction"},409);
       const table=action==="vote"?"group_votes":"group_vote_predictions";
