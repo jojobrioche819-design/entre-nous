@@ -272,6 +272,8 @@ function App() {
   const [tutorialSeen, setTutorialSeen] = useState<string[]>([]);
   const [tutorialRoomKey, setTutorialRoomKey] = useState('');
   const [confirmLeave, setConfirmLeave] = useState(false);
+    const [confirmDeleteRoom, setConfirmDeleteRoom] = useState(false);
+  
   const [secretMission, setSecretMission] = useState<SecretMission | null>(null);
   const [missionBusy, setMissionBusy] = useState(false);
   const [secretRole, setSecretRole] = useState<SecretRole | null>(null);
@@ -562,6 +564,17 @@ function App() {
       if (requestId !== loadRoomRequestRef.current) return;
       setMuseum([]);
     }
+        try {
+                const turnResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/speaking-turn');
+                if (requestId !== loadRoomRequestRef.current) return;
+                const turn = turnResponse.data.turn;
+                setNextSpeaker(turn ? turn.speakerName : '');
+                setNextSpeakerId(turn ? turn.speakerId : '');
+                if (turn) setLastSpeaker(turn.speakerId);
+        } catch {
+                if (requestId !== loadRoomRequestRef.current) return;
+        }
+    
     const photoReferences: Record<string, string> = {};
     loadedRoom.posts.forEach(post => {
       if (post.answer.startsWith('PHOTO:')) photoReferences[post.id] = post.answer.slice(6);
@@ -1247,7 +1260,7 @@ function App() {
     }
   }
 
-  function chooseNextSpeaker() {
+  async function chooseNextSpeaker() {
     if (!roomData || roomData.members.length === 0) return;
     const participation = roomData.members.map(member => ({
       member,
@@ -1262,7 +1275,17 @@ function App() {
     setNextSpeakerId(chosen.userId);
     setLastSpeaker(chosen.userId);
     setNotice('C’est au tour de ' + chosen.name + ' ✦');
+        try { await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/speaking-turn', { speakerId: chosen.userId }); } catch { /* le tirage reste local */ }
+    
   }
+    async function endSpeakingTurn(message: string) {
+          if (!roomData) return;
+          setNextSpeaker('');
+          setNextSpeakerId('');
+          setNotice(message);
+          try { await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/speaking-turn/done', {}); } catch { /* le tour est déjà effacé localement */ }
+    }
+  
 
   async function copyInvite() {
     try {
@@ -1296,6 +1319,32 @@ function App() {
       setBusy(false);
     }
   }
+  async function kickMember(targetUserId: string, targetName: string) {
+            if (!roomData) return;
+            try {
+                    await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/kick', { userId: targetUserId });
+                    await loadRoom(roomData.room.id);
+                    setNotice(targetName + ' a été exclu(e) du salon.');
+            } catch {
+                    setNotice('Impossible d’exclure ce membre pour le moment.');
+            }
+      }
+      async function deleteRoom() {
+            if (!roomData) return;
+            setBusy(true);
+            try {
+                    await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/delete', {});
+                    backHome();
+                    await loadRooms();
+                    setNotice('Le salon a été supprimé.');
+            } catch {
+                    setNotice('Impossible de supprimer ce salon pour le moment.');
+            } finally {
+                    setBusy(false);
+            }
+      }
+    
+
 
   if (loading) {
     return (
@@ -1374,8 +1423,7 @@ function App() {
       {roomData ? (
         <section className="room-screen">
           <div className="room-exit-bar"><button className="back-button" onClick={backHome}><ArrowLeft size={17} /> Mes salons</button><div className="sound-console"><button className="sound-toggle" type="button" onClick={toggleSound} aria-label={soundEnabled ? 'Désactiver les sons' : 'Activer les sons'}>{soundEnabled ? <Volume2 size={16}/> : <VolumeX size={16}/>}<span>{soundEnabled ? 'SON ON' : 'SON OFF'}</span></button><label className="ambience-control"><Music size={13}/><input aria-label="Volume de la musique d'ambiance" type="range" min="0" max="100" value={ambienceVolume} onChange={event => changeAmbienceVolume(Number(event.target.value))}/><b>{ambienceVolume}</b></label><label className="effects-control" title="Volume des effets sonores"><Sparkles size={12}/><input aria-label="Volume des effets sonores" type="range" min="0" max="100" value={effectVolume} onChange={event => changeEffectVolume(Number(event.target.value))}/><b>{effectVolume}</b></label></div><button className="leave-room-button" type="button" onClick={()=>setConfirmLeave(true)}>QUITTER LE SALON <DoorOpen size={15}/></button></div>
-          {confirmLeave && <div className="leave-confirm"><div><strong>Tu veux partir ?</strong><p>Tu ne verras plus ce salon dans tes espaces. Tu pourras le rejoindre à nouveau avec une invitation.</p></div><button type="button" className="leave-cancel" onClick={()=>setConfirmLeave(false)}>RESTER</button><button type="button" className="leave-confirm-action" disabled={busy} onClick={()=>void leaveRoom()}>{busy?'...':'QUITTER'}</button></div>}
-          <div className="room-heading">
+          {confirmLeave && <div className="leave-confirm"><div><strong>Tu veux partir ?</strong><p>Tu ne verras plus ce salon dans tes espaces. Tu pourras le rejoindre à nouveau avec une invitation.</p></div><button type="button" className="leave-cancel" onClick={()=>setConfirmLeave(false)}>RESTER</<button type="button" className="leave-confirm-action" disabled={busy} onClick={()=>void leaveRoom()}>{busy?'...':'QUITTER'}</button>{roomData.room.ownerId === user?.userId && <div className="room-manage"><strong>Gérer le salon</strong>strong>{roomData.members.filter(member => member.userId !== user?.userId).map(member => <div key={member.userId} className="room-manage-member"><span>{member.name}</span>span><button type="button" className="leave-cancel" onClick={() => void kickMember(member.userId, member.name)}>Exclure</button>button></div>div>})<button type="button" className="leave-cancel" onClick={() => setConfirmDeleteRoom(true)}>Supprimer le salon</button>button>{confirmDeleteRoom && <div className="room-manage-delete"><p>Supprimer définitivement ce salon et tout son contenu ?</p>p><button type="button" className="leave-cancel" onClick={() => setConfirmDeleteRoom(false)}>Annuler</button><button type="button" className="leave-confirm-action" disabled={busy} onClick={() => void deleteRoom()}><{busy ? '...' : 'Supprimer'}</>button></button>div>}</div>div>}</div>div></div>div></section>div>iv className="room-heading">
             <div>
               <div className="eyebrow">
                 SALON PRIVÉ <span className="live-dot" /> EN DIRECT
@@ -1593,7 +1641,7 @@ function App() {
             </div>
             <div className="speaker-actions">
               <button type="button" onClick={chooseNextSpeaker}>{nextSpeaker ? 'AU SUIVANT' : 'TIRER AU SORT'} ✧</button>
-              {nextSpeaker && <><button type="button" className="speaker-done" onClick={() => { setNextSpeaker(''); setNextSpeakerId(''); setNotice('Tour terminé. Le prochain tirage favorisera les moins entendus.'); }}>C’EST FAIT ✓</button><button type="button" className="speaker-pass" onClick={() => { setNextSpeaker(''); setNextSpeakerId(''); setNotice('Tour passé, sans publication. Le prochain tirage continue la rotation.'); }}>JE PASSE ↗</button></>}
+              {nextSpeaker && <><button type="button" className="speaker-done" onClick={() => void endSpeakingTurn('Tour terminé. Le prochain tirage favorisera les moins entendus.')}>C’EST FAIT ✓</button><button type="button" className="speaker-pass" onClick={() => void endSpeakingTurn('Tour passé, sans publication. Le prochain tirage continue la rotation.')}>JE PASSE ↗</button></>}
             </div>
           </div>
           <section className={'mood-director mood-' + moodProfile.accent}>
