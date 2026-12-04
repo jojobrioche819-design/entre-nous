@@ -3953,3 +3953,22 @@ body {
  .home-screen.club-secret .club-door-grid {grid-template-columns:1fr!important;max-width:280px!important}
  .home-screen.club-secret .island-art {height:210px!important}
 }
+
+@media (max-width: 760px) {
+  .app-topline {
+    padding-bottom: 10px;
+    min-height: 0;
+  }
+  .top-note {
+    display: none;
+  }
+}
+
+
+
+
+
+
+
+
+
