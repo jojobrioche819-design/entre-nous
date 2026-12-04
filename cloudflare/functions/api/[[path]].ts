@@ -345,7 +345,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // Personal secret missions and roles are persisted per user and room.
   const personalRoute = path.match(/^\/api\/rooms\/([^/]+)\/(secret-mission|secret-role)(?:\/complete)?$/);
   if (personalRoute) {
-    const user=currentUser(request,env);
+    const user=await currentUser(request,env);
     if (!user) return json({error:"authentication_required"},401);
     const roomId=decodeURIComponent(personalRoute[1]), feature=personalRoute[2];
     if (!await isRoomMember(env,roomId,user.id)) return json({error:"room_access_denied"},403);
@@ -374,7 +374,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // Duo missions: one shared round, one private assignment per member.
   const duoRoute=path.match(/^\/api\/rooms\/([^/]+)\/duo$/);
   if (duoRoute) {
-    const user=currentUser(request,env);
+    const user=await currentUser(request,env);
     if (!user) return json({error:"authentication_required"},401);
     const roomId=decodeURIComponent(duoRoute[1]);
     if (!await isRoomMember(env,roomId,user.id)) return json({error:"room_access_denied"},403);
@@ -421,7 +421,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // Whisper guesses reveal only after every other member has guessed.
   const whisperGuess=path.match(/^\/api\/rooms\/([^/]+)\/whispers\/([^/]+)\/guess$/);
   if (whisperGuess && method==="POST") {
-    const user=currentUser(request,env);
+    const user=await currentUser(request,env);
     if (!user) return json({error:"authentication_required"},401);
     const roomId=decodeURIComponent(whisperGuess[1]), messageId=decodeURIComponent(whisperGuess[2]);
     if (!await isRoomMember(env,roomId,user.id)) return json({error:"room_access_denied"},403);
@@ -443,7 +443,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   const voteBase=path.match(/^\/api\/rooms\/([^/]+)\/group-vote$/);
   const voteAction=path.match(/^\/api\/rooms\/([^/]+)\/group-vote\/([^/]+)\/(vote|predict|reveal)$/);
   if (voteBase || voteAction) {
-    const user=currentUser(request,env);
+    const user=await currentUser(request,env);
     if (!user) return json({error:"authentication_required"},401);
     const roomId=decodeURIComponent((voteBase||voteAction)![1]);
     if (!await isRoomMember(env,roomId,user.id)) return json({error:"room_access_denied"},403);
@@ -549,7 +549,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
 
   // Realtime subscription endpoints are accepted for compatibility; the client polls room state.
   if ((path==="/api/subscriptions" || path==="/api/subscriptions/remove") && method==="POST") {
-    const user=currentUser(request,env);
+    const user=await currentUser(request,env);
     if (!user) return json({error:"authentication_required"},401);
     const input=await body(request);
     if (input.entity_type!=="room" || !input.entity_id || !await isRoomMember(env,String(input.entity_id),user.id)) return json({error:"invalid_subscription"},400);
