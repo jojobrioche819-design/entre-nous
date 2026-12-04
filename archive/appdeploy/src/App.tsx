@@ -574,6 +574,7 @@ function App() {
         if (path === 'local') {
           const local = await loadLocalPhoto(postId);
           return local ? [postId, local] as [string, string] : null;
+        
         }
         const photoResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/photo-url?path=' + encodeURIComponent(path));
         return [postId, photoResponse.data.url] as [string, string];
@@ -938,8 +939,8 @@ function App() {
         if (path === 'local') {
           loadLocalPhoto(post.id).then(local => { if (local) setPhotoUrls(current => ({ ...current, [post.id]: local }); }).catch(() => undefined);
         } else {
-          api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/photo-url', { params: { path } })
-          .then(response => setPhotoUrls(current => ({ ...current, [post.id]: response.data.url }));
+          api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/photo-url', { params: { path } ))
+          .then(response => setPhotoUrls(current => ({ ...current, [post.id]: response.data.url }))
           .catch(() => undefined);
         }
       }
