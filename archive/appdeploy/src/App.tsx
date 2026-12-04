@@ -42,6 +42,49 @@ type Post = {
   targetId?: string;
   createdAt: number;
 };
+
+// Photos stockées dans le navigateur (IndexedDB) : pas de serveur photo configuré.
+// Chaque photo est rattachée à sa publication par son identifiant.
+const LOCAL_PHOTO_DB = 'entre-nous-photos';
+function openPhotoDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(LOCAL_PHOTO_DB, 1);
+    request.onupgradeneed = () => { request.result.createObjectStore('photos'); };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function saveLocalPhoto(postId: string, dataUrl: string): Promise<void> {
+  const db = await openPhotoDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('photos', 'readwrite');
+    tx.objectStore('photos').put(dataUrl, postId);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+async function loadLocalPhoto(postId: string): Promise<string | null> {
+  const db = await openPhotoDb();
+  return new Promise((resolve) => {
+    const request = db.transaction('photos', 'readonly').objectStore('photos').get(postId);
+    request.onsuccess = () => { db.close(); resolve(typeof request.result === 'string' ? request.result : null); };
+    request.onerror = () => { db.close(); resolve(null); };
+  });
+}
+async function resizePhoto(dataUrl: string, maxSide = 1200): Promise<string> {
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = dataUrl;
+  });
+  const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
 type MuseumMemory = { id: string; roomId: string; userId: string; name: string; kind: string; title: string; text: string; sourcePostId?: string; photoPath?: string; createdAt: number };
 type Member = { userId: string; name: string; joinedAt: number };
 type PostReaction = { id: string; postId: string; userId: string; name: string; emoji: string; createdAt: number };
@@ -528,6 +571,10 @@ function App() {
     });
     const photoEntries = await Promise.all(Object.entries(photoReferences).map(async ([postId, path]) => {
       try {
+        if (path === 'local') {
+          const local = await loadLocalPhoto(postId);
+          return local ? [postId, local] as [string, string] : null;
+        }
         const photoResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/photo-url?path=' + encodeURIComponent(path));
         return [postId, photoResponse.data.url] as [string, string];
       } catch {
@@ -888,11 +935,16 @@ function App() {
     roomData.posts.filter(post => post.answer.startsWith('PHOTO:')).forEach(post => {
       const path = post.answer.slice(6);
       if (!photoUrls[post.id]) {
-        api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/photo-url', { params: { path } })
-          .then(response => setPhotoUrls(current => ({ ...current, [post.id]: response.data.url })))
+        if (path === 'local') {
+          loadLocalPhoto(post.id).then(local => { if (local) setPhotoUrls(current => ({ ...current, [post.id]: local }); }).catch(() => undefined);
+        } else {
+          api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/photo-url', { params: { path } })
+          .then(response => setPhotoUrls(current => ({ ...current, [post.id]: response.data.url }));
           .catch(() => undefined);
+        }
       }
     });
+    
   }, [roomData, photoUrls]);
 
   useEffect(() => {
@@ -1033,17 +1085,20 @@ function App() {
         reader.onerror = reject;
         reader.readAsDataURL(file);
       });
-      const response = await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/photos', {
-        data,
-        contentType: file.type,
+      const resized = await resizePhoto(data);
+      const response = await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/posts', {
+        kind: 'photo',
         prompt: currentPrompt,
+        answer: 'PHOTO:local',
       });
-      setPhotoUrls(current => ({ ...current, [response.data.post.id]: response.data.photoUrl }));
+      await saveLocalPhoto(response.data.post.id, resized);
+      setPhotoUrls(current => ({ ...current, [response.data.post.id]: resized }));
+      
       await loadRoom(roomData.room.id);
       setNotice('Ta photo a rejoint le carnet du groupe ✳');
       if (soundEnabled) playSound('success');
     } catch {
-      setNotice('La photo n’a pas pu être envoyée. Réessaie avec une image plus légère.');
+      setNotice('La photo n’a pas pu être enregistrée dans ton navigateur. Réessaie.');
     } finally {
       setPhotoBusy(false);
       event.target.value = '';
@@ -1821,7 +1876,7 @@ function App() {
             {showMuseum && unlockedFeatures.includes('museum') && <div className="museum-panel">
               <div className="museum-heading"><div><span>LES TRACES DE VOTRE PASSAGE</span><h3>Le musée des souvenirs</h3><p>Les moments que vous choisissez de garder, ensemble.</p></div><strong>{museum.length.toString().padStart(2, '0')}</strong></div>
               <div className="museum-note-form"><textarea value={museumNote} onChange={event => setMuseumNote(event.target.value)} maxLength={500} placeholder="Une phrase à relire dans quelques mois…" aria-label="Écrire une note souvenir"/><button type="button" disabled={museumBusy || museumNote.trim().length < 3} onClick={() => void saveMuseumNote()}>{museumBusy ? '…' : 'GLISSER DANS LE MUSÉE ✦'}</button></div>
-              {museum.length === 0 ? <div className="museum-empty">Le musée est encore vide. Gardez un moment du carnet ou écrivez votre première note.</div> : <div className="museum-grid">{museum.map(memory => <article className={'museum-memory museum-' + memory.kind} key={memory.id}><div className="museum-memory-top"><span>{memory.kind === 'note' ? '✎ NOTE DU CERCLE' : categories.find(item => item.id === memory.kind)?.label.toUpperCase() || 'MOMENT'}</span>{memory.userId === user?.userId && <button type="button" onClick={() => void removeMuseumMemory(memory.id)} aria-label="Retirer ce souvenir">×</button>}</div><h4>{memory.title}</h4>{memory.photoPath && memory.sourcePostId && photoUrls[memory.sourcePostId] ? <img src={photoUrls[memory.sourcePostId]} alt="Photo conservée dans le musée"/> : <p>{memory.text}</p>}<small>Gardé par {memory.name} · {new Date(memory.createdAt).toLocaleDateString('fr-FR')}</small></article>)}</div>}
+              {museum.length === 0 ? <div className="museum-empty">Le musée est encore vide. Gardez un moment du carnet ou écrivez votre première note.</div> : <div className="museum-grid">{museum.map(memory => <article className={'museum-memory museum-' + memory.kind} key={memory.id}><div className="museum-memory-top"><span>{memory.kind === 'note' ? '✎ NOTE DU CERCLE' : categories.find(item => item.id === memory.kind)?.label.toUpperCase() || 'MOMENT'}</span>{memory.userId === user?.userId && <button type="button" onClick={() => void removeMuseumMemory(memory.id)} aria-label="Retirer ce souvenir">×</button>}</div><h4>{memory.title}</h4>{memory.sourcePostId && photoUrls[memory.sourcePostId] ? <img src={photoUrls[memory.sourcePostId]} alt="Photo conservée dans le musée"/> : <p>{memory.kind === 'photo' && memory.text.startsWith('PHOTO:') ? 'Photo visible uniquement sur l’appareil de son auteur. : memory.text}</p>}</p>}<small>Gardé par {memory.name} · {new Date(memory.createdAt).toLocaleDateString('fr-FR')}</small></article>)}</div>}
             </div>}
             {showRecap && <div className="recap-panel">
               <div className="eyebrow">VOTRE PETIT BILAN</div>
