@@ -467,7 +467,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
       if (!prompt) return json({error:"group_vote_prompt_required"},400);
       if (members.length<2) return json({error:"group_vote_needs_two_members"},400);
       if (round?.status==="open") return json({round});
-      const next={id:roomId+"_current",roomId,prompt,createdBy:user.id,participantIds:members.map(m=>m.userId),status:"open",createdAt:Date.now()};
+      const next={id:crypto.randomUUID(),roomId,prompt,createdBy:user.id,participantIds:members.map(m=>m.userId),status:"open",createdAt:Date.now()};
       await saveRecord(env,"group_vote_rounds",next);
       return json({round:next},201);
     }
