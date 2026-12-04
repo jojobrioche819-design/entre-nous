@@ -939,8 +939,8 @@ function App() {
         if (path === 'local') {
           loadLocalPhoto(post.id).then(local => { if (local) setPhotoUrls(current => ({ ...current, [post.id]: local })); }).catch(() => undefined);
         } else {
-          api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/photo-url', { params: { path } ))
-          .then(response => setPhotoUrls(current => ({ ...current, [post.id]: response.data.url }))
+          api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/photo-url', { params: { path } })
+          .then(response => setPhotoUrls(current => ({ ...current, [post.id]: response.data.url })))
           .catch(() => undefined);
         }
       }
