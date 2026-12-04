@@ -2019,7 +2019,7 @@ function App() {
             <div className="profile-colors">
               {['lime','violet','coral'].map(color => <button key={color} className={'profile-color '+color+(profileColor===color?' chosen':'')} onClick={() => setProfileColor(color)} aria-label={'Couleur '+color}/>)}
             </div>
-            <button className="primary-button" onClick={() => { localStorage.setItem('en-bio', profileBio); localStorage.setItem('en-color', profileColor); setShowProfile(false); setNotice('Profil mis à jour.'); }}>Enregistrer mon profil <Check size={16}/></button>
+            <button className="primary-button" onClick={() => { localStorage.setItem('en-bio', profileBio); localStorage.setItem('en-color', profileColor); setShowProfile(false); setNotice('Profil mis à jour.'); }}>Enregistrer mon profil <Check size={16}/></button><button className="secondary-button" onClick={() => void auth.signOut()}>Se déconnecter</button>
           </section>
         </div>
       )}
