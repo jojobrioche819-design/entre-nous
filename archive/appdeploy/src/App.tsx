@@ -49,7 +49,7 @@ const LOCAL_PHOTO_DB = 'entre-nous-photos';
 function openPhotoDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(LOCAL_PHOTO_DB, 1);
-    request.onupgradeneed = () => { request.result.createObjectStore('photos'); };
+    request.onupgradeneeded = () => { request.result.createObjectStore('photos'); };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
@@ -937,7 +937,7 @@ function App() {
       const path = post.answer.slice(6);
       if (!photoUrls[post.id]) {
         if (path === 'local') {
-          loadLocalPhoto(post.id).then(local => { if (local) setPhotoUrls(current => ({ ...current, [post.id]: local }); }).catch(() => undefined);
+          loadLocalPhoto(post.id).then(local => { if (local) setPhotoUrls(current => ({ ...current, [post.id]: local })); }).catch(() => undefined);
         } else {
           api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/photo-url', { params: { path } ))
           .then(response => setPhotoUrls(current => ({ ...current, [post.id]: response.data.url }))
