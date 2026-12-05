@@ -62,8 +62,8 @@ export async function handleAuth(request: Request, env: Env, path: string, metho
     }
     await env.DB.prepare("DELETE FROM app_records WHERE owner_id = ?").bind(user.id).run();
     await env.DB.prepare("DELETE FROM app_records WHERE json_extract(payload, '$.voterId') = ? OR json_extract(payload, '$.guesserId') = ? OR json_extract(payload, '$.targetId') = ? OR json_extract(payload, '$.toUserId') = ?").bind(user.id, user.id, user.id, user.id).run();
-    await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id).run();
     await env.DB.prepare("DELETE FROM invites WHERE created_by = ?").bind(user.id).run();
+    await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id).run();
     await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id).run();
     return json({ ok: true });
   }
