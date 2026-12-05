@@ -1476,7 +1476,7 @@ function App() {
           <section className="island-exploration" aria-label="Explorer les lieux de l'île">
             <div className="island-exploration-heading"><span>✧ TON ÎLE, TES LIEUX</span><small>Choisis un endroit pour t'y rendre</small></div>
             <div className="island-interior-map">
-              <svg className={'interior-landscape island-growth-' + Math.min(4, Math.floor(answeredCount / 3))} viewBox="0 0 700 310" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+              <svg className={'interior-landscape island-growth-' + islandGrowthLevel} viewBox="0 0 700 310" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
                 <defs><linearGradient id="islandSea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#245c67"/><stop offset="1" stopColor="#142c45"/></linearGradient><linearGradient id="islandMeadow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#8cae7a"/><stop offset="1" stopColor="#466e61"/></linearGradient></defs>
                 <path d="M0 0H700V310H0Z" fill="url(#islandSea)"/><g fill="none" stroke="#a5d9c0" opacity=".2"><path d="M0 55Q160 25 310 58T700 45"/><path d="M0 240Q170 210 350 245T700 225"/></g>
                 <path d="M65 175Q83 95 182 94Q231 31 337 65Q411 23 493 87Q602 87 644 170Q629 247 529 260Q404 298 297 265Q151 288 65 175Z" fill="#263d3e"/>
