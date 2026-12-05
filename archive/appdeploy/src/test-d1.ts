@@ -7,7 +7,7 @@
  * D1Database (`prepare` / `bind` / `first` / `all` / `run` / `batch`).
  *
  * La simulation comprend le sous-ensemble SQL réellement utilisé par le
- * handler : CREATE TABLE (sans effet), INSERT (avec ON CONFLICT DO UPDATE
+ * handler : CREATE TABLE (sans effet), INSERT (avec ON CONFLICT DO UPDATE et OR IGNORE
  * et contrôle des colonnes UNIQUE), SELECT (projection avec alias, JOIN
  * simple INNER ou LEFT sur une égalité, WHERE avec `=` / `<` / `>` /
  * `<=` / `>=`, littéraux, `json_extract()` et groupes OR, ORDER BY,
@@ -303,7 +303,7 @@ export function createTestDb(): D1DatabaseLike {
     const query = normalize(sql);
     if (query.startsWith("CREATE TABLE")) return { rows: [], success: true };
 
-    const insert = query.match(/^INSERT INTO (\w+) \(([^)]+)\) VALUES \(([^)]+)\)(?: ON CONFLICT\(([^)]+)\) DO UPDATE SET (.+))?$/);
+    const insert = query.match(/^INSERT (?:OR IGNORE )?INTO (\w+) \(([^)]+)\) VALUES \(([^)]+)\)(?: ON CONFLICT\(([^)]+)\) DO UPDATE SET (.+))?$/);
     if (insert) {
       const rows = table(insert[1]);
       const columns = insert[2].split(",").map((c) => c.trim());
@@ -320,7 +320,7 @@ export function createTestDb(): D1DatabaseLike {
       } else {
         for (const key of UNIQUE_KEYS[insert[1]] ?? []) {
           if (rows.some((row) => key.every((c) => row[c] === next[c]))) {
-            throw new Error(`UNIQUE constraint failed: ${insert[1]}.${key.join(",")}`);
+            if (query.startsWith("INSERT OR IGNORE")) return { rows: [], success: true }; throw new Error(`UNIQUE constraint failed: ${insert[1]}.${key.join(",")}`);
           }
         }
       }
