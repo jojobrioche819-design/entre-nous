@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, auth, invitesClient, profile, ws } from './cloudflare-client';
+import { api, auth, deleteAccount, invitesClient, profile, ws } from './cloudflare-client';
 import type { AuthUser, UserProfile } from './cloudflare-client';
 import {
   ArrowLeft,
@@ -236,7 +236,7 @@ function App() {
   const [showJoin, setShowJoin] = useState(false);
   const [homeMood, setHomeMood] = useState('question');
   const [revealPrompt, setRevealPrompt] = useState(false);
-  const [showProfile, setShowProfile] = useState(false);
+  const [showProfile, setShowProfile] = useState(false); const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [profileBio, setProfileBio] = useState(localStorage.getItem('en-bio') || '');
   const [profileColor, setProfileColor] = useState(localStorage.getItem('en-color') || 'lime');
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -2174,7 +2174,7 @@ const loadMorePosts = useCallback(async () => {
             <div className="profile-colors">
               {['lime','violet','coral'].map(color => <button key={color} className={'profile-color '+color+(profileColor===color?' chosen':'')} onClick={() => setProfileColor(color)} aria-label={'Couleur '+color}/>)}
             </div>
-            <button className="primary-button" onClick={async () => { try { const saved: UserProfile = await profile.updateProfile({ bio: profileBio, color: profileColor }); localStorage.setItem('en-bio', saved.bio); localStorage.setItem('en-color', saved.color); setProfileBio(saved.bio); setProfileColor(saved.color); setShowProfile(false); setNotice('Profil mis à jour.'); } catch { setNotice("Impossible d'enregistrer le profil sur le serveur."); } }}>Enregistrer mon profil <Check size={16}/></button><button className="secondary-button" onClick={() => void auth.signOut()}>Se déconnecter</button>
+            <button className="primary-button" onClick={async () => { try { const saved: UserProfile = await profile.updateProfile({ bio: profileBio, color: profileColor }); localStorage.setItem('en-bio', saved.bio); localStorage.setItem('en-color', saved.color); setProfileBio(saved.bio); setProfileColor(saved.color); setShowProfile(false); setNotice('Profil mis à jour.'); } catch { setNotice("Impossible d'enregistrer le profil sur le serveur."); } }}>Enregistrer mon profil <Check size={16}/></button><button className="secondary-button" onClick={() => void auth.signOut()}>Se déconnecter</button>{confirmDeleteAccount ? (<div><p>Supprimer définitivement ton compte ? Cette action est définitive : ton compte, tes publications et tes appartenances aux salons seront supprimés.</p><button className="secondary-button" onClick={async () => { try { await deleteAccount(); } catch { setNotice("Impossible de supprimer le compte. Réessaie plus tard."); setConfirmDeleteAccount(false); } }}>Oui, supprimer définitivement mon compte</button><button className="secondary-button" onClick={() => setConfirmDeleteAccount(false)}>Annuler</button></div>) : (<button className="secondary-button" onClick={() => setConfirmDeleteAccount(true)}>Supprimer mon compte</button>)}
           </section>
         </div>
       )}
