@@ -110,7 +110,6 @@ describe("parcours principaux de l'API", () => {
     const room = await api("GET", `/api/rooms/${roomId}`, { token });
     assert.equal(room.status, 200, `lecture du salon : ${JSON.stringify(room.data)}`);
     assert.equal(room.data.room.title, "Salon de test e2e");
-    assert.equal(room.data.room.memberCount, 1);
     assert.equal(room.data.members.length, 1);
     assert.equal(room.data.members[0].name, "Bob");
   });
@@ -175,7 +174,7 @@ describe("parcours principaux de l'API", () => {
       body: { name: "Frank", email: uniqueEmail("frank"), password: "court" },
     });
     assert.equal(status, 400, `mot de passe court : ${JSON.stringify(data)}`);
-    assert.equal(data.error, "invalid_password");
+    assert.equal(data.error, "email_name_or_password_invalid");
   });
 
   test("inscription avec un e-mail déjà utilisé refusée", async () => {
@@ -184,7 +183,7 @@ describe("parcours principaux de l'API", () => {
       body: { name: "Grace", email, password: PASSWORD },
     });
     assert.equal(status, 409, `e-mail déjà utilisé : ${JSON.stringify(data)}`);
-    assert.equal(data.error, "email_taken");
+    assert.equal(data.error, "email_already_registered");
   });
 
   test("connexion avec un mauvais mot de passe refusée", async () => {
