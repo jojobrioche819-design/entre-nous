@@ -194,4 +194,29 @@ describe("parcours principaux de l'API", () => {
     assert.equal(status, 401, `mauvais mot de passe : ${JSON.stringify(data)}`);
     assert.equal(data.error, "invalid_credentials");
   });
+
+  test("seul le propriétaire peut expulser ou supprimer un salon", async () => {
+    const proprietaire = await register("Ivan");
+    const creation = await api("POST", "/api/rooms", { token: proprietaire.token, body: { title: "Salon du propriétaire" } });
+    assert.equal(creation.status, 201, `création du salon : ${JSON.stringify(creation.data)}`);
+    const roomId = creation.data.room.id;
+    const inviteCode = creation.data.inviteCode;
+    assert.equal(typeof inviteCode, "string");
+    const membre = await register("Judy");
+    const adhesion = await api("POST", `/api/invites/${inviteCode}/join`, { token: membre.token, body: {} });
+    assert.equal(adhesion.status, 200, `adhésion au salon : ${JSON.stringify(adhesion.data)}`);
+    assert.equal(adhesion.data.roomId, roomId);
+    const expulsionRefusee = await api("POST", `/api/rooms/${roomId}/kick`, { token: membre.token, body: { userId: proprietaire.userId } });
+    assert.equal(expulsionRefusee.status, 403);
+    assert.equal(expulsionRefusee.data.error, "room_owner_only");
+    const suppressionRefusee = await api("POST", `/api/rooms/${roomId}/delete`, { token: membre.token });
+    assert.equal(suppressionRefusee.status, 403);
+    assert.equal(suppressionRefusee.data.error, "room_owner_only");
+    const expulsion = await api("POST", `/api/rooms/${roomId}/kick`, { token: proprietaire.token, body: { userId: membre.userId } });
+    assert.equal(expulsion.status, 200);
+    assert.equal(expulsion.data.ok, true);
+    const lecture = await api("GET", `/api/rooms/${roomId}`, { token: membre.token });
+    assert.equal(lecture.status, 404);
+    assert.equal(lecture.data.error, "room_not_found");
+  });
 });
