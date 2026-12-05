@@ -141,7 +141,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
       return json({ error: "invalid_credentials", message: "Adresse e-mail ou mot de passe incorrect." }, 401);
     }
     const token = bytesToHex(crypto.getRandomValues(new Uint8Array(32)).buffer);
-    await env.DB.prepare("INSERT INTO sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?")
+    await env.DB.prepare("INSERT INTO sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)")
       .bind(await digest(token),user.id,Date.now()+30*24*60*60*1000,Date.now()).run();
     return json({ user: { userId:user.id, name:user.display_name, email:user.email }, token });
   }
