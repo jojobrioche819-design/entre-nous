@@ -54,24 +54,6 @@ export const auth = {
     localStorage.setItem(TOKEN_KEY, response.data.token);
     window.location.reload();
   },
-  async signInWithRedirect(): Promise<void> {
-    const mode = window.prompt('ENTRE NOUS\\n1 — Se connecter\\n2 — Créer un compte', '1');
-    if (!mode) return;
-    const email = window.prompt('Adresse e-mail');
-    if (!email) return;
-    const password = window.prompt('Mot de passe (10 caractères minimum)');
-    if (!password) return;
-    let response: ApiResponse<{ token: string }>;
-    if (mode.trim() === '2') {
-      const name = window.prompt('Prénom ou pseudo (24 caractères maximum)');
-      if (!name) return;
-      response = await api.post<{ token: string }>('/api/auth/register', { email, password, name });
-    } else {
-      response = await api.post<{ token: string }>('/api/auth/login', { email, password });
-    }
-    localStorage.setItem(TOKEN_KEY, response.data.token);
-    window.location.reload();
-  },
   async signOut(): Promise<void> {
     await api.post('/api/auth/logout').catch(() => undefined);
     localStorage.removeItem(TOKEN_KEY);
