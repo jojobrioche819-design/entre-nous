@@ -4,10 +4,17 @@ interface Env {
   APP_ENV?: string;
 }
 
+const securityHeaders = {
+  
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
+};
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: { ...securityHeaders, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
   });
 
 const bytesToHex = (bytes: ArrayBuffer) =>
@@ -640,5 +647,5 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     if (!await currentUser(request,env)) return json({ error:"authentication_required" },401);
     return json({ error:"migration_in_progress", message:"Cette fonctionnalité est en cours de transfert et reste disponible sur l'ancien site." },501);
   }
-  return new Response("Not found", { status:404 });
+  return new Response("Not found", { status:404 , headers: securityHeaders});
 };
