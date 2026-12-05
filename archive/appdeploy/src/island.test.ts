@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { islandGrowthLevel, momentsToNextLevel } from "./island";
+import { islandGrowthLevel, momentsToNextLevel } from "./island.ts";
 
 describe("islandGrowthLevel", () => {
   it("reste a 0 avant 4 moments", () => {
