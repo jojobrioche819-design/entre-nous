@@ -1,6 +1,6 @@
-import type { Env } from "../../types.ts";
-import { body, json } from "../../http.ts";
-import { currentUser, isRoomMember } from "../../db.ts";
+import type { Env } from "../types.ts";
+import { body, json } from "../http.ts";
+import { currentUser, isRoomMember } from "../db.ts";
 
 // Santé et compatibilité : contrôle de santé de la base et abonnements temps réel (compatibilité).
 // Renvoie null quand la route ne relève pas de ce domaine.
