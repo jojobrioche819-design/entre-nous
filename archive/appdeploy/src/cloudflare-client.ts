@@ -75,7 +75,7 @@ export const auth = {
   },
 };
 
-export const invitesClient = {
+export async function deleteAccount(): Promise<void> {   await api.delete('/api/auth/account');   localStorage.removeItem(TOKEN_KEY);   window.location.reload(); }  export const invitesClient = {
   buildJoinUrl(code: string, options?: { path?: string }): string {
     const url = new URL(window.location.href);
     url.search = '';
