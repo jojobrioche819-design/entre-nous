@@ -61,8 +61,8 @@ export async function handleSocial(request: Request, env: Env, path: string, met
       if (!post || post.roomId !== roomId) return json({ error: "post_not_found" }, 404);
       const input = await body(request);
       const emoji = String(input.emoji || "");
-      if (!["❤️", "😂", "🎉", "👏", "🔥", "😮", "😢"].includes(emoji)) return json({ error: "reaction_emoji_invalid" }, 400);
-      const id = post.id + ":" + user.id + ":" + emoji;
+      if (!["❤️", "😂", "✨", "🥹", "🔥"].includes(emoji)) return json({ error: "reaction_emoji_invalid" }, 400);
+      const id = post.id + "_" + user.id;
       const old = await getRecord<any>(env, "room_post_reactions", id);
       if (old?.emoji === emoji) await removeRecord(env, "room_post_reactions", id);
       else await saveRecord(env, "room_post_reactions", { id, roomId, postId: post.id, userId: user.id, name: me?.name || user.name, emoji, createdAt: Date.now() });
@@ -110,7 +110,7 @@ export async function handleSocial(request: Request, env: Env, path: string, met
         const input = await body(request), now = Date.now();
         if (collection === "bonds") {
           const targetId = String(input.targetId || ""), text = String(input.text || "").trim(), kind = String(input.kind || "");
-          if (!targetId || targetId === user.id || !["memory", "thanks"].includes(kind) || text.length < 3 || text.length > 180) return json({ error: "bond_invalid" }, 400);
+          if (!targetId || targetId === user.id || !["quality", "memory", "thanks"].includes(kind) || text.length < 3 || text.length > 180) return json({ error: "bond_invalid" }, 400);
           const target = await env.DB.prepare("SELECT name FROM room_members WHERE room_id = ? AND user_id = ?").bind(roomId, targetId).first<{ name: string }>();
           if (!target) return json({ error: "bond_target_not_member" }, 404);
           const existingBonds = await listRecords<any>(env, table, roomId);
@@ -172,8 +172,8 @@ export async function handleSocial(request: Request, env: Env, path: string, met
     if (method === "GET") {
       let record = await getRecord<any>(env, table, id);
       if (!record) {
-        const missions = ["Fais sourire une personne du groupe sans lui dire que c'est ta mission.", "Trouve un point commun inattendu avec quelqu'un du groupe.", "Fais découvrir une chanson que tu aimes à une personne du salon.", "Amène naturellement quelqu'un à raconter un souvenir qui le fait rire."];
-        const roles = [{ title: "LE CONFIDENT", text: "Découvre une passion ou un souvenir que quelqu'un partage rarement." }, { title: "LE PROVOCATEUR", text: "Lance un débat amusant sur un sujet inattendu." }, { title: "L'OBSERVATEUR", text: "Repère un détail positif chez trois personnes et fais-le leur remarquer." }];
+        const missions = ["Fais sourire une personne du groupe sans lui dire que c’est ta mission.", "Trouve un point commun inattendu avec quelqu’un du groupe.", "Fais découvrir une chanson que tu aimes à une personne du salon.", "Amène naturellement quelqu’un à raconter un souvenir qui le fait rire."];
+        const roles = [{ title: "LE CONFIDENT", text: "Découvre une passion ou un souvenir que quelqu’un partage rarement." }, { title: "LE PROVOCATEUR", text: "Lance un débat amusant sur un sujet inattendu." }, { title: "L’OBSERVATEUR", text: "Repère un détail positif chez trois personnes et fais-le leur remarquer." }];
         record = feature === "secret-mission" ? { id, roomId, userId: user.id, text: missions[Math.floor(Math.random() * missions.length)], completed: false, assignedAt: Date.now() } : { id, roomId, userId: user.id, ...roles[Math.floor(Math.random() * roles.length)], completed: false, assignedAt: Date.now() };
         await saveRecord(env, table, record);
       }
@@ -188,7 +188,7 @@ export async function handleSocial(request: Request, env: Env, path: string, met
     }
   }
   // Duo missions: one shared round, one private assignment per member.
-  const duoRoute = path.match(/^\/api\/rooms\/([^/]+)\/duo-missions$/);
+  const duoRoute = path.match(/^\/api\/rooms\/([^/]+)\/duo$/);
   if (duoRoute) {
     const user = await currentUser(request, env);
     if (!user) return json({ error: "authentication_required" }, 401);
@@ -245,7 +245,7 @@ export async function handleSocial(request: Request, env: Env, path: string, met
     if (message.authorId === user.id) return json({ error: "cannot_guess_own_whisper" }, 400);
     const input = await body(request), guessedAuthorId = String(input.guessedAuthorId || "");
     if (guessedAuthorId === user.id || !await isRoomMember(env, roomId, guessedAuthorId)) return json({ error: "guess_target_invalid" }, 400);
-    const id = messageId + "+" + user.id;
+    const id = messageId + "_" + user.id;
     if (await getRecord(env, "room_whisper_guesses", id)) return json({ error: "whisper_guess_already_cast" }, 409);
     const memberRows = await env.DB.prepare("SELECT user_id AS userId FROM room_members WHERE room_id=? AND user_id<>?").bind(roomId, message.authorId).all<{ userId: string }>();
     const guesses = await listRecords<any>(env, "room_whisper_guesses", roomId);
@@ -265,8 +265,8 @@ export async function handleSocial(request: Request, env: Env, path: string, met
     const members = memberRows.results || [];
     const rounds = await listRecords<any>(env, "group_vote_rounds", roomId);
     const round = rounds.sort((a, b) => b.createdAt - a.createdAt)[0] || null;
-    const votes = await listRecords<any>(env, "group_votes", roomId);
-    const predictions = await listRecords<any>(env, "group_vote_predictions", roomId);
+    const votes = round ? await listRecords<any>(env, "group_votes", roomId) : [];
+    const predictions = round ? await listRecords<any>(env, "group_vote_predictions", roomId) : [];
     const rv = votes.filter(v => v.roundId === round?.id), rp = predictions.filter(v => v.roundId === round?.id);
     if (voteBase && method === "GET") {
       const participants = round?.participantIds || members.map(m => m.userId);
@@ -280,7 +280,7 @@ export async function handleSocial(request: Request, env: Env, path: string, met
       const input = await body(request), prompt = String(input.prompt || "").trim().slice(0, 240);
       if (!prompt) return json({ error: "group_vote_prompt_required" }, 400);
       if (members.length < 2) return json({ error: "group_vote_needs_two_members" }, 400);
-      if (round?.status === "open") return json({ error: "group_vote_round_open" }, 409);
+      if (round?.status === "open") return json({ round });
       const next = { id: crypto.randomUUID(), roomId, prompt, createdBy: user.id, participantIds: members.map(m => m.userId), status: "open", createdAt: Date.now() };
       await saveRecord(env, "group_vote_rounds", next);
       return json({ round: next }, 201);
@@ -288,7 +288,7 @@ export async function handleSocial(request: Request, env: Env, path: string, met
     if (voteAction && method === "POST") {
       if (!round || round.id !== decodeURIComponent(voteAction[2])) return json({ error: "group_vote_not_found" }, 404);
       if (round.status !== "open") return json({ error: "group_vote_closed" }, 409);
-      const action = voteAction[3], input = await body(request), id = round.id + "-" + user.id;
+      const action = voteAction[3], input = await body(request), id = round.id + "_" + user.id;
       if (action === "reveal") {
         const participants = round.participantIds || members.map(m => m.userId);
         if (participants.some((pid: string) => !rv.some(v => v.voterId === pid)) || participants.some((pid: string) => !rp.some(p => p.voterId === pid))) return json({ error: "group_vote_waiting_for_everyone" }, 409);
@@ -305,10 +305,11 @@ export async function handleSocial(request: Request, env: Env, path: string, met
       return json({ ok: true });
     }
   }
-  // Photo upload and retrieval via the R2 bucket.
+  // Photo storage uses the optional R2 binding. No bucket or billing is activated
+  // by this code; uploads stay unavailable until the owner explicitly configures it.
   const photoUpload = path.match(/^\/api\/rooms\/([^/]+)\/photos$/);
   const photoUrl = path.match(/^\/api\/rooms\/([^/]+)\/photo-url$/);
-  if (photoUpload || photoUrl) {
+  if ((photoUpload && method === "POST") || (photoUrl && method === "GET")) {
     const user = await currentUser(request, env);
     if (!user) return json({ error: "authentication_required" }, 401);
     const roomId = decodeURIComponent((photoUpload || photoUrl)[1]);
@@ -317,23 +318,32 @@ export async function handleSocial(request: Request, env: Env, path: string, met
     if (photoUpload && method === "POST") {
       const input = await body(request);
       const contentType = String(input.contentType || "");
-      if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) return json({ error: "image_format_not_supported" }, 400);
-      const data = String(input.data || "");
-      const match = data.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
-      if (!match || match[1] !== contentType) return json({ error: "image_data_invalid" }, 400);
+      if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) return json({ error: "image_type_not_allowed" }, 400);
+      const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(input.data || ""));
+      if (!match || match[1] !== contentType) return json({ error: "invalid_image_data" }, 400);
       const encoded = match[2];
       if (encoded.length > 5600000) return json({ error: "image_too_large_max_4mb" }, 413);
-      const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
-      if (bytes.length > 4 * 1024 * 1024) return json({ error: "image_too_large_max_4mb" }, 413);
-      const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+      const binary = atob(encoded);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      if (bytes.byteLength > 4 * 1024 * 1024) return json({ error: "image_too_large_max_4mb" }, 413);
+      const extension = contentType === "image/jpeg" ? "jpg" : contentType.split("/")[1];
       const objectKey = "rooms/" + roomId + "/photos/" + crypto.randomUUID() + "." + extension;
-      const existing = await env.PHOTOS.list({ prefix: "rooms/" + roomId + "/photos/" });
-      const used = existing.objects?.reduce((sum, object) => sum + (object.size || 0), 0) || 0;
-      if (used + bytes.length > 8 * 1024 * 1024 * 1024) return json({ error: "photo_storage_full", message: "Stockage photos plein." }, 413);
-      await env.PHOTOS.put(objectKey, bytes, { httpMetadata: { contentType } });
-      const me = await env.DB.prepare("SELECT name FROM room_members WHERE room_id = ? AND user_id = ?").bind(roomId, user.id).first<{ name: string }>();
-      const prompt = String(input.prompt || "").trim().slice(0, 240);
-      const post = { id: crypto.randomUUID(), roomId, userId: user.id, name: me?.name || user.name, kind: "photo", prompt: prompt || "Photo partagée", answer: "PHOTO:" + objectKey, createdAt: Date.now() };
+      // Hard storage ceiling of 8 GiB per application, below the 10 GB-month
+      // R2 free storage allowance. Existing data is never automatically deleted.
+      let storedBytes = 0;
+      let cursor: string | undefined;
+      do {
+        const listed = await env.PHOTOS.list({ prefix: "rooms/", limit: 1000, cursor });
+        for (const object of listed.objects) storedBytes += object.size;
+        if (storedBytes + bytes.byteLength > 8 * 1024 * 1024 * 1024) {
+          return json({ error: "photo_storage_limit_reached", message: "La capacité photo gratuite prévue pour l'application est atteinte." }, 507);
+        }
+        cursor = listed.truncated ? listed.cursor : undefined;
+      } while (cursor);
+      await env.PHOTOS.put(objectKey, bytes, { httpMetadata: { contentType }, customMetadata: { roomId, uploadedBy: user.id } });
+      const member = await env.DB.prepare("SELECT name FROM room_members WHERE room_id=? AND user_id=?").bind(roomId, user.id).first<{ name: string }>();
+      const post = { id: crypto.randomUUID(), roomId, userId: user.id, name: member?.name || user.name, kind: "photo", prompt: String(input.prompt || "Défi photo").trim().slice(0, 240), answer: "PHOTO:" + objectKey, createdAt: Date.now() };
       try {
         await saveRecord(env, "room_posts", post);
       } catch {
@@ -344,16 +354,16 @@ export async function handleSocial(request: Request, env: Env, path: string, met
     }
     if (photoUrl && method === "GET") {
       const url = new URL(request.url);
-      const objectKey = url.searchParams.get("key") || "";
-      if (!objectKey.startsWith("rooms/" + roomId + "/photos/") || objectKey.includes("..")) return json({ error: "photo_not_found" }, 404);
+      const objectKey = url.searchParams.get("path") || "";
+      if (!objectKey.startsWith("rooms/" + roomId + "/photos/") || objectKey.includes("..")) return json({ error: "photo_access_denied" }, 403);
       const object = await env.PHOTOS.get(objectKey);
       if (!object) return json({ error: "photo_not_found" }, 404);
-      const contentType = object.httpMetadata?.contentType || "";
-      if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) return json({ error: "photo_not_found" }, 404);
-      const binary = await object.arrayBuffer();
-      const bytes = new Uint8Array(binary);
-      const encoded = btoa(String.fromCharCode(...bytes));
-      return json({ url: "data:" + contentType + ";base64," + encoded });
+      const contentType = object.httpMetadata?.contentType || "application/octet-stream";
+      if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) return json({ error: "photo_type_invalid" }, 415);
+      const bytes = new Uint8Array(await object.arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return json({ url: "data:" + contentType + ";base64," + btoa(binary) });
     }
   }
   return null;
