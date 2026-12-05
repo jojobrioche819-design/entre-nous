@@ -554,25 +554,30 @@ function App() {
     const loadedRoom = response.data as RoomData;
     setRoomData(loadedRoom);
     setActiveRoomId(id);
-    let loadedMemories: MuseumMemory[] = [];
-    try {
-      const museumResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/museum');
-      if (requestId !== loadRoomRequestRef.current) return;
-      loadedMemories = museumResponse.data.memories as MuseumMemory[];
+const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperResult, duoResult] = await Promise.allSettled([
+  api.get('/api/rooms/' + encodeURIComponent(id) + '/museum'),
+  api.get('/api/rooms/' + encodeURIComponent(id) + '/speaking-turn'),
+  api.get('/api/rooms/' + encodeURIComponent(id) + '/secret-mission'),
+  api.get('/api/rooms/' + encodeURIComponent(id) + '/group-vote'),
+  api.get('/api/rooms/' + encodeURIComponent(id) + '/secret-role'),
+  api.get('/api/rooms/' + encodeURIComponent(id) + '/whispers'),
+  api.get('/api/rooms/' + encodeURIComponent(id) + '/duo'),
+  ]);
+    if (requestId !== loadRoomRequestRef.current) return;
+    
+  let loadedMemories: MuseumMemory[] = [];
+    if (museumResult.status === 'fulfilled') {
+      loadedMemories = museumResult.value.data.memories as MuseumMemory[];
       setMuseum(loadedMemories);
-    } catch {
-      if (requestId !== loadRoomRequestRef.current) return;
+    } else {
       setMuseum([]);
+      
     }
-        try {
-                const turnResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/speaking-turn');
-                if (requestId !== loadRoomRequestRef.current) return;
-                const turn = turnResponse.data.turn;
+    if (turnResult.status === 'fulfilled') {             
+                const turn = turnResult.value.data.turn;
                 setNextSpeaker(turn ? turn.speakerName : '');
                 setNextSpeakerId(turn ? turn.speakerId : '');
                 if (turn) setLastSpeaker(turn.speakerId);
-        } catch {
-                if (requestId !== loadRoomRequestRef.current) return;
         }
     
     const photoReferences: Record<string, string> = {};
@@ -601,45 +606,30 @@ function App() {
       if (entry) restoredPhotoUrls[entry[0]] = entry[1];
     });
     setPhotoUrls(restoredPhotoUrls);
-    try {
-      const missionResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/secret-mission');
-      if (requestId !== loadRoomRequestRef.current) return;
-      setSecretMission(missionResponse.data.mission as SecretMission);
-    } catch {
-      if (requestId !== loadRoomRequestRef.current) return;
+    if (missionResult.status === 'fulfilled') {
+      setSecretMission(missionResult.value.data.mission as SecretMission);
+    } else {
       setSecretMission(null);
       setNotice('Ta mission secrète n’a pas pu être chargée. Réessaie dans un instant.');
     }
-    try {
-      const voteResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/group-vote');
-      if (requestId !== loadRoomRequestRef.current) return;
-      setGroupVote(voteResponse.data as GroupVote);
-    } catch {
-      if (requestId !== loadRoomRequestRef.current) return;
+    if (voteResult.status === 'fulfilled') {
+      setGroupVote(voteResult.value.data as GroupVote);
+    } else {
       setGroupVote(null);
     }
-    try {
-      const roleResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/secret-role');
-      if (requestId !== loadRoomRequestRef.current) return;
-      setSecretRole(roleResponse.data.role as SecretRole);
-    } catch {
-      if (requestId !== loadRoomRequestRef.current) return;
+    if (roleResult.status === 'fulfilled') {
+      setSecretRole(roleResult.value.data.role as SecretRole);
+    } else {
       setSecretRole(null);
     }
-    try {
-      const whisperResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/whispers');
-      if (requestId !== loadRoomRequestRef.current) return;
-      setWhispers(whisperResponse.data.messages as WhisperMessage[]);
-    } catch {
-      if (requestId !== loadRoomRequestRef.current) return;
+    if (whisperResult.status === 'fulfilled') {
+      setWhispers(whisperResult.value.data.messages as WhisperMessage[]);
+    } else {
       setWhispers([]);
     }
-    try {
-      const duoResponse = await api.get('/api/rooms/' + encodeURIComponent(id) + '/duo');
-      if (requestId !== loadRoomRequestRef.current) return;
-      setDuoChallenge(duoResponse.data as DuoChallenge);
-    } catch {
-      if (requestId !== loadRoomRequestRef.current) return;
+    if (duoResult.status === 'fulfilled') {
+      setDuoChallenge(duoResult.value.data as DuoChallenge);
+    } else {
       setDuoChallenge(null);
     }
   }, []);
