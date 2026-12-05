@@ -1,0 +1,71 @@
+import type { CurrentUser, Env } from "./types.ts";
+import { digest } from "./crypto.ts";
+
+// Fenêtre de limitation de débit : 15 minutes.
+export const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+
+// Limite le nombre d'appels par clé et par fenêtre ; renvoie false quand la limite est dépassée.
+export async function checkRateLimit(env: Env, key: string, max: number): Promise<boolean> {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS rate_limits (key TEXT, window_start INTEGER, count INTEGER, PRIMARY KEY(key, window_start))").run();
+  const windowStart = Math.floor(Date.now() / RATE_LIMIT_WINDOW_MS) * RATE_LIMIT_WINDOW_MS;
+  const existing = await env.DB.prepare("SELECT count FROM rate_limits WHERE key = ? AND window_start = ?").bind(key, windowStart).first<{ count: number }>();
+  const count = (existing?.count ?? 0) + 1;
+  await env.DB.prepare("INSERT INTO rate_limits (key, window_start, count) VALUES (?,?,?) ON CONFLICT(key, window_start) DO UPDATE SET count = excluded.count").bind(key, windowStart, count).run();
+  return count <= max;
+}
+
+// Utilisateur courant, à partir du jeton Bearer ; null sans jeton ou avec un jeton expiré.
+export async function currentUser(request: Request, env: Env): Promise<CurrentUser | null> {
+  const authorization = request.headers.get("authorization") || "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (!token) return null;
+  const tokenHash = await digest(token);
+  const row = await env.DB.prepare("SELECT users.id, users.email, users.display_name AS name FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?").bind(tokenHash, Date.now()).first<{ id: string; email: string; name: string }>();
+  return row || null;
+}
+
+// Ligne brute d'un enregistrement de la table app_records.
+export type StoredRecord = {
+  id: string;
+  roomId: string;
+  payload: string;
+  createdAt: number | null;
+};
+
+// Vrai si l'utilisateur est membre du salon.
+export async function isRoomMember(env: Env, roomId: string, userId: string): Promise<boolean> {
+  return !!await env.DB.prepare("SELECT 1 AS ok FROM room_members WHERE room_id = ? AND user_id = ?").bind(roomId, userId).first();
+}
+
+// Lit un enregistrement de la table app_records par sa table et son identifiant.
+export async function getRecord<T>(env: Env, table: string, id: string): Promise<T | null> {
+  const row = await env.DB.prepare("SELECT payload FROM app_records WHERE table_name = ? AND id = ?").bind(table, id).first<{ payload: string }>();
+  if (!row) return null;
+  try {
+    return JSON.parse(row.payload) as T;
+  } catch {
+    return null;
+  }
+}
+
+// Liste les enregistrements d'une table pour un salon, par ordre de création.
+export async function listRecords<T>(env: Env, table: string, roomId: string): Promise<T[]> {
+  const rows = await env.DB.prepare("SELECT payload FROM app_records WHERE table_name = ? AND room_id = ? ORDER BY created_at").bind(table, roomId).all<{ payload: string }>();
+  return (rows.results || []).map((row) => {
+    try {
+      return JSON.parse(row.payload) as T;
+    } catch {
+      return null;
+    }
+  }).filter((v: T | null): v is T => !!v);
+}
+
+// Insère ou met à jour un enregistrement de la table app_records.
+export async function saveRecord(env: Env, table: string, record: any) {
+  await env.DB.prepare("INSERT INTO app_records (table_name,id,room_id,owner_id,created_at,payload) VALUES (?,?,?,?,?,?) ON CONFLICT(table_name,id) DO UPDATE SET room_id=excluded.room_id, owner_id=excluded.owner_id, created_at=excluded.created_at, payload=excluded.payload").bind(table, record.id, record.roomId, record.userId || record.fromUserId || record.authorId || null, record.createdAt || record.assignedAt || Date.now(), JSON.stringify(record)).run();
+}
+
+// Supprime un enregistrement de la table app_records.
+export async function removeRecord(env: Env, table: string, id: string) {
+  await env.DB.prepare("DELETE FROM app_records WHERE table_name = ? AND id = ?").bind(table, id).run();
+}
