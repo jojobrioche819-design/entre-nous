@@ -87,7 +87,7 @@ async function resizePhoto(dataUrl: string, maxSide = 1200): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.85);
 }
 type MuseumMemory = { id: string; roomId: string; userId: string; name: string; kind: string; title: string; text: string; sourcePostId?: string; photoPath?: string; createdAt: number };
-type Member = { userId: string; name: string; joinedAt: number; bio?: string; color?: string }; = { userId: string; name: string; joinedAt: number };
+type Member = { userId: string; name: string; joinedAt: number; bio?: string; color?: string };
 type PostReaction = { id: string; postId: string; userId: string; name: string; emoji: string; createdAt: number };
 type PostComment = { id: string; postId: string; userId: string; name: string; text: string; createdAt: number };
 type RoomData = { room: Room; members: Member[]; posts: Post[]; reactions: PostReaction[]; comments: PostComment[] };
