@@ -1,6 +1,6 @@
-import type { Env } from "../../types.ts";
-import { body, json } from "../../http.ts";
-import { currentUser } from "../../db.ts";
+import type { Env } from "../types.ts";
+import { body, json } from "../http.ts";
+import { currentUser } from "../db.ts";
 
 // Profil de l'utilisateur courant : lecture et mise à jour (bio, couleur).
 // Renvoie null quand la route ne relève pas de ce domaine.
