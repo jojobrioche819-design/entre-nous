@@ -1,6 +1,6 @@
-import type { Env } from "../../types.ts";
-import { body, json } from "../../http.ts";
-import { currentUser, getRecord, isRoomMember, listRecords, removeRecord, saveRecord } from "../../db.ts";
+import type { Env } from "../types.ts";
+import { body, json } from "../http.ts";
+import { currentUser, getRecord, isRoomMember, listRecords, removeRecord, saveRecord } from "../db.ts";
 
 // Publications et interactions du salon : tour de parole, publications, réactions, commentaires,
 // collections (liens, lettres scellées, musée, chuchotements), missions secrètes et duo, votes de groupe, photos.
