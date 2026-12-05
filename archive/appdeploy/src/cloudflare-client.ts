@@ -20,7 +20,7 @@ async function request<T = any>(method: string, path: string, options: { params?
     body: options.data === undefined ? undefined : JSON.stringify(options.data),
     credentials: 'same-origin',
   });
-  const payload = await response.json().catch(() => ({}));
+  const payload = (await response.json().catch(() => ({}))) as { message?: string; error?: string };
   if (!response.ok) {
     const error = new Error(payload.message || payload.error || 'Une erreur est survenue.') as Error & { response?: ApiResponse };
     error.response = { data: payload, status: response.status };
