@@ -1,4 +1,3 @@
-import type { PagesFunction } from "@cloudflare/workers-types";
 import type { Env } from "../../cloudflare/lib/types.ts";
 import { json, securityHeaders } from "../../cloudflare/lib/http.ts";
 import { currentUser } from "../../cloudflare/lib/db.ts";
@@ -11,7 +10,7 @@ import { handleMisc } from "../../cloudflare/lib/handlers/misc.ts";
 // Aiguilleur fin de l'API : chaque domaine est géré par un module de cloudflare/lib/handlers.
 // Toute la logique (routes, SQL, messages d'erreur) vit dans ces modules ; ce fichier ne fait
 // que distribuer les requêtes puis appliquer le repli pour les chemins /api/* inconnus.
-export const onRequest: PagesFunction<Env> = async (context) => {
+export const onRequest = async (context: { request: Request; env: Env }) => {
   const { request, env } = context;
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
