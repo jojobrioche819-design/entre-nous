@@ -33,6 +33,20 @@ export const api = {
   get: <T = any>(path: string, options?: { params?: Record<string, string> }) => request<T>('GET', path, options),
   post: <T = any>(path: string, data?: unknown) => request<T>('POST', path, { data: data ?? {} }),
   delete: <T = any>(path: string) => request<T>('DELETE', path),
+  put: <T = any>(path: string, data?: unknown) => request<T>('PUT', path, { data: data ?? {} }),
+};
+
+export type UserProfile = { userId: string; name: string; email?: string; bio: string; color: string };
+
+export const profile = {
+  async getProfile(): Promise<UserProfile> {
+    const response = await api.get<{ user: UserProfile }>('/api/profile');
+    return response.data.user;
+  },
+  async updateProfile(data: { bio?: string; color?: string }): Promise<UserProfile> {
+    const response = await api.put<{ user: UserProfile }>('/api/profile', data);
+    return response.data.user;
+  },
 };
 
 export const auth = {

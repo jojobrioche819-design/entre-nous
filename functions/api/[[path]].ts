@@ -150,6 +150,29 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     return user ? json({ user }) : json({ error:"authentication_required" },401);
   }
 
+  if (path === "/api/profile" && method === "GET") {
+    const user = await currentUser(request, env);
+    if (!user) return json({ error: "authentication_required" }, 401);
+    const profile = await env.DB.prepare("SELECT bio, color FROM users WHERE id = ?").bind(user.id).first<{ bio: string; color: string }>();
+    return json({ user: { userId: user.id, name: user.name, email: user.email, bio: profile?.bio ?? "", color: profile?.color ?? "" } });
+  }
+
+  if (path === "/api/profile" && method === "PUT") {
+    const user = await currentUser(request, env);
+    if (!user) return json({ error: "authentication_required" }, 401);
+    const input = await body(request);
+    const bio = typeof input.bio === "string" ? input.bio.trim() : undefined;
+    const color = typeof input.color === "string" ? input.color.trim() : undefined;
+    if (bio !== undefined && bio.length > 160) return json({ error: "invalid_bio", message: "La bio doit contenir au maximum 160 caracteres." }, 400);
+    const allowedColors = ["lime", "violet", "coral"];
+    if (color !== undefined && color !== "" && !allowedColors.includes(color) && !/^#[0-9a-fA-F]{6}$/.test(color)) return json({ error: "invalid_color", message: "Couleur invalide." }, 400);
+    if (bio !== undefined) await env.DB.prepare("UPDATE users SET bio = ? WHERE id = ?").bind(bio, user.id).run();
+    if (color !== undefined) await env.DB.prepare("UPDATE users SET color = ? WHERE id = ?").bind(color, user.id).run();
+    const profile = await env.DB.prepare("SELECT bio, color FROM users WHERE id = ?").bind(user.id).first<{ bio: string; color: string }>();
+    return json({ user: { userId: user.id, name: user.name, email: user.email, bio: profile?.bio ?? "", color: profile?.color ?? "" } });
+  }
+  }
+
   if (path === "/api/auth/logout" && method === "POST") {
     const token = (request.headers.get("authorization") || "").replace(/^Bearer /,"");
     if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await digest(token)).run();
@@ -200,7 +223,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
       .bind(roomId).first<{id:string;title:string;ownerId:string;createdAt:number}>();
     if (!room) return json({ error: "room_not_found" }, 404);
     const [memberRows, postRows, reactionRows, commentRows] = await Promise.all([
-      env.DB.prepare("SELECT user_id AS userId,name,joined_at AS joinedAt FROM room_members WHERE room_id = ? ORDER BY joined_at").bind(roomId).all(),
+      env.DB.prepare("SELECT room_members.user_id AS userId,room_members.name,room_members.joined_at AS joinedAt,users.bio AS bio,users.color AS color FROM room_members LEFT JOIN users ON users.id = room_members.user_id WHERE room_members.room_id = ? ORDER BY room_members.joined_at").bind(roomId).all(),
       env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_posts' ORDER BY created_at").bind(roomId).all<{payload:string}>(),
       env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_post_reactions' ORDER BY created_at").bind(roomId).all<{payload:string}>(),
       env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_post_comments' ORDER BY created_at").bind(roomId).all<{payload:string}>()

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, auth, invitesClient, ws } from './cloudflare-client';
-import type { AuthUser } from './cloudflare-client';
+import { api, auth, invitesClient, profile, ws } from './cloudflare-client';
+import type { AuthUser, UserProfile } from './cloudflare-client';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -87,7 +87,7 @@ async function resizePhoto(dataUrl: string, maxSide = 1200): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.85);
 }
 type MuseumMemory = { id: string; roomId: string; userId: string; name: string; kind: string; title: string; text: string; sourcePostId?: string; photoPath?: string; createdAt: number };
-type Member = { userId: string; name: string; joinedAt: number };
+type Member = { userId: string; name: string; joinedAt: number; bio?: string; color?: string }; = { userId: string; name: string; joinedAt: number };
 type PostReaction = { id: string; postId: string; userId: string; name: string; emoji: string; createdAt: number };
 type PostComment = { id: string; postId: string; userId: string; name: string; text: string; createdAt: number };
 type RoomData = { room: Room; members: Member[]; posts: Post[]; reactions: PostReaction[]; comments: PostComment[] };
@@ -873,6 +873,15 @@ const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperR
         setUser(currentUser);
         if (currentUser) {
           setPseudo(currentUser.name || '');
+        try {
+          const savedProfile = await profile.getProfile();
+          setProfileBio(savedProfile.bio || '');
+          setProfileColor(savedProfile.color || '');
+          localStorage.setItem('en-bio', savedProfile.bio || '');
+          localStorage.setItem('en-color', savedProfile.color || '');
+        } catch {
+          // Le profil local reste utilise tant que le serveur est indisponible.
+        }
           await loadRooms();
         }
       })
@@ -1439,7 +1448,7 @@ const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperR
               <div
                 className="member-avatar"
                 key={member.userId}
-                title={member.name}
+                title={member.bio ? `${member.name} — ${member.bio}` : member.name} style={{ backgroundColor: member.color || undefined }}
               >
                 {member.name.slice(0, 1).toUpperCase()}
                 <span>{index === 0 ? '✦' : ''}</span>
@@ -1450,7 +1459,16 @@ const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperR
             </button>
           </div>
 
-          <nav className="island-page-nav" aria-label="Pages de l'île">
+          <div className="member-profiles">
+  {roomData.members.filter(member => member.bio || member.color).map(member => (
+    <div key={member.userId} className="member-profile">
+      <span className="member-profile-color" style={{ backgroundColor: member.color || undefined }} />
+      <span className="member-profile-name">{member.name}</span>
+      {member.bio && (<span className="member-profile-bio">{member.bio}</span>)}
+    </div>
+  ))}
+</div>
+<nav className="island-page-nav" aria-label="Pages de l'île">
             {([{id:'map',label:'Carte',icon:'⌖'},{id:'play',label:'Jouer',icon:'✧'},{id:'secrets',label:'Secrets',icon:'☾'},{id:'links',label:'Liens',icon:'♡'},{id:'memories',label:'Souvenirs',icon:'▤'}] as const).map(page => <button type="button" key={page.id} className={activeIslandPage === page.id ? 'island-page-tab active' : 'island-page-tab'} aria-current={activeIslandPage === page.id ? 'page' : undefined} onClick={() => openIslandPage(page.id)}><span>{page.icon}</span><small>{page.label}</small></button>)}
           </nav>
           {([
@@ -2114,7 +2132,7 @@ const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperR
             <div className="profile-colors">
               {['lime','violet','coral'].map(color => <button key={color} className={'profile-color '+color+(profileColor===color?' chosen':'')} onClick={() => setProfileColor(color)} aria-label={'Couleur '+color}/>)}
             </div>
-            <button className="primary-button" onClick={() => { localStorage.setItem('en-bio', profileBio); localStorage.setItem('en-color', profileColor); setShowProfile(false); setNotice('Profil mis à jour.'); }}>Enregistrer mon profil <Check size={16}/></button><button className="secondary-button" onClick={() => void auth.signOut()}>Se déconnecter</button>
+            <button className="primary-button" onClick={async () => { try { const saved: UserProfile = await profile.updateProfile({ bio: profileBio, color: profileColor }); localStorage.setItem('en-bio', saved.bio); localStorage.setItem('en-color', saved.color); setProfileBio(saved.bio); setProfileColor(saved.color); setShowProfile(false); setNotice('Profil mis à jour.'); } catch { setNotice("Impossible d'enregistrer le profil sur le serveur."); } }}>Enregistrer mon profil <Check size={16}/></button><button className="secondary-button" onClick={() => void auth.signOut()}>Se déconnecter</button>
           </section>
         </div>
       )}
