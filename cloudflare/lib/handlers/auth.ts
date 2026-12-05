@@ -1,7 +1,7 @@
-import type { Env } from "../../types.ts";
-import { body, clientIp, json } from "../../http.ts";
-import { checkRateLimit, currentUser } from "../../db.ts";
-import { bytesToHex, constantTimeEqual, digest, passwordHash } from "../../crypto.ts";
+import type { Env } from "../types.ts";
+import { body, clientIp, json } from "../http.ts";
+import { checkRateLimit, currentUser } from "../db.ts";
+import { bytesToHex, constantTimeEqual, digest, passwordHash } from "../crypto.ts";
 
 // Authentification : inscription, connexion, session courante, déconnexion, suppression de compte.
 // Renvoie null quand la route ne relève pas de ce domaine.
