@@ -1,7 +1,7 @@
-import type { Env } from "../../types.ts";
-import { body, clientIp, json } from "../../http.ts";
-import { checkRateLimit, currentUser, isRoomMember } from "../../db.ts";
-import { bytesToHex } from "../../crypto.ts";
+import type { Env } from "../types.ts";
+import { body, clientIp, json } from "../http.ts";
+import { checkRateLimit, currentUser, isRoomMember } from "../db.ts";
+import { bytesToHex } from "../crypto.ts";
 
 // Salons et invitations : liste, création, lecture, publications paginées, départ/invitation,
 // exclusion/suppression, et adhésion par code d'invitation.
