@@ -259,7 +259,7 @@ export async function handleSocial(request: Request, env: Env, path: string, met
   if (voteBase || voteAction) {
     const user = await currentUser(request, env);
     if (!user) return json({ error: "authentication_required" }, 401);
-    const roomId = decodeURIComponent((voteBase || voteAction)[1]);
+    const roomId = decodeURIComponent((voteBase || voteAction as RegExpMatchArray)[1]);
     if (!await isRoomMember(env, roomId, user.id)) return json({ error: "room_access_denied" }, 403);
     const memberRows = await env.DB.prepare("SELECT user_id AS userId,name FROM room_members WHERE room_id=?").bind(roomId).all<{ userId: string; name: string }>();
     const members = memberRows.results || [];
@@ -312,7 +312,7 @@ export async function handleSocial(request: Request, env: Env, path: string, met
   if ((photoUpload && method === "POST") || (photoUrl && method === "GET")) {
     const user = await currentUser(request, env);
     if (!user) return json({ error: "authentication_required" }, 401);
-    const roomId = decodeURIComponent((photoUpload || photoUrl)[1]);
+    const roomId = decodeURIComponent((photoUpload || photoUrl as RegExpMatchArray)[1]);
     if (!await isRoomMember(env, roomId, user.id)) return json({ error: "room_access_denied" }, 403);
     if (!env.PHOTOS) return json({ error: "photo_storage_not_configured", message: "Le stockage photo sera activé après configuration du bucket gratuit." }, 503);
     if (photoUpload && method === "POST") {
