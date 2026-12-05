@@ -171,7 +171,6 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     const profile = await env.DB.prepare("SELECT bio, color FROM users WHERE id = ?").bind(user.id).first<{ bio: string; color: string }>();
     return json({ user: { userId: user.id, name: user.name, email: user.email, bio: profile?.bio ?? "", color: profile?.color ?? "" } });
   }
-  }
 
   if (path === "/api/auth/logout" && method === "POST") {
     const token = (request.headers.get("authorization") || "").replace(/^Bearer /,"");
