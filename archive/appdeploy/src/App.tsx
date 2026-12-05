@@ -90,7 +90,9 @@ type MuseumMemory = { id: string; roomId: string; userId: string; name: string; 
 type Member = { userId: string; name: string; joinedAt: number; bio?: string; color?: string };
 type PostReaction = { id: string; postId: string; userId: string; name: string; emoji: string; createdAt: number };
 type PostComment = { id: string; postId: string; userId: string; name: string; text: string; createdAt: number };
-type RoomData = { room: Room; members: Member[]; posts: Post[]; reactions: PostReaction[]; comments: PostComment[] };
+const POSTS_PAGE_SIZE = 30;
+
+type RoomData = { room: Room; members: Member[]; posts: Post[]; postsTotal?: number; postsHasMore?: boolean; reactions: PostReaction[]; comments: PostComment[] };
 type SecretMission = { id: string; roomId: string; userId: string; text: string; completed: boolean; assignedAt: number; completedAt?: number };
 type SecretRole = { id: string; roomId: string; userId: string; title: string; text: string; completed: boolean; assignedAt: number; completedAt?: number };
 type GroupVote = { round: { id: string; roomId: string; prompt: string; status: 'open' | 'revealed'; createdAt: number } | null; voteCount: number; predictionCount: number; totalMembers: number; participantIds: string[]; isParticipant: boolean; myVoteTargetId: string | null; myPredictionTargetId: string | null; correctPredictionCount: number; results: { userId: string; name: string; count: number; predictedCount: number; correctPredictors: string[] }[] };
@@ -246,6 +248,7 @@ function App() {
   const [eventMode, setEventMode] = useState(false);
   const [eventTitle, setEventTitle] = useState('La soirée des révélations');
   const [showRecap, setShowRecap] = useState(false);
+const [loadingMorePosts, setLoadingMorePosts] = useState(false);
   const [museum, setMuseum] = useState<MuseumMemory[]>([]);
   const [showMuseum, setShowMuseum] = useState(false);
   const [museumNote, setMuseumNote] = useState('');
@@ -341,8 +344,9 @@ function App() {
   const nextMilestone = answeredCount < 3 ? 3 : answeredCount < 6 ? 6 : answeredCount < 12 ? 12 : 12;
   const connectionRef = useRef<ReturnType<typeof ws.connect> | null>(null);
   const activeRoomRef = useRef('');
-  const loadRoomRef = useRef<(id: string) => Promise<void>>(async () => {});
+  const loadRoomRef = useRef<(id: string, opts?: { postsOffset?: number; poll?: boolean }) => Promise<void>>(async () => {});
   const loadRoomRequestRef = useRef(0);
+const roomDataRef = useRef<RoomData | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
   const ambienceGainRef = useRef<GainNode | null>(null);
@@ -548,11 +552,33 @@ function App() {
     setRooms(response.data.rooms || []);
   }, []);
 
-  const loadRoom = useCallback(async (id: string) => {
+  const loadRoom = useCallback(async (id: string, opts?: { postsOffset?: number; poll?: boolean }) => {
     const requestId = ++loadRoomRequestRef.current;
-    const response = await api.get('/api/rooms/' + encodeURIComponent(id));
+  let effectivePosts: Post[] = roomDataRef.current?.posts ?? [];
+  const postsQuery = opts?.poll
+    ? '/posts?limit=' + POSTS_PAGE_SIZE + '&since=' + (effectivePosts.length ? Math.max(...effectivePosts.map(post => post.createdAt)) : 0)
+    : opts?.postsOffset
+      ? '?limit=' + POSTS_PAGE_SIZE + '&offset=' + opts.postsOffset
+      : '?limit=' + POSTS_PAGE_SIZE;
+    const response = await api.get('/api/rooms/' + encodeURIComponent(id) + postsQuery);
     if (requestId !== loadRoomRequestRef.current) return;
-    const loadedRoom = response.data as RoomData;
+    const fetched = response.data as RoomData | { posts: Post[]; postsTotal?: number; postsHasMore?: boolean };
+  let loadedRoom: RoomData;
+  if (opts?.poll) {
+    const fresh = fetched as { posts: Post[]; postsTotal?: number; postsHasMore?: boolean };
+    const known = new Set(effectivePosts.map(post => post.id));
+    effectivePosts = [...effectivePosts, ...fresh.posts.filter(post => !known.has(post.id))];
+    const current = roomDataRef.current;
+    if (!current || current.room.id !== id) return;
+    loadedRoom = { ...current, posts: effectivePosts, postsTotal: fresh.postsTotal ?? current.postsTotal, postsHasMore: fresh.postsHasMore ?? current.postsHasMore };
+  } else if (opts?.postsOffset) {
+    const known = new Set(effectivePosts.map(post => post.id));
+    effectivePosts = [...effectivePosts, ...(fetched as RoomData).posts.filter(post => !known.has(post.id))];
+    loadedRoom = { ...(fetched as RoomData), posts: effectivePosts };
+  } else {
+    loadedRoom = fetched as RoomData;
+    effectivePosts = loadedRoom.posts;
+  }
     setRoomData(loadedRoom);
     setActiveRoomId(id);
 const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperResult, duoResult] = await Promise.allSettled([
@@ -582,7 +608,7 @@ const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperR
         }
     
     const photoReferences: Record<string, string> = {};
-    loadedRoom.posts.forEach(post => {
+    effectivePosts.forEach(post => {
       if (post.answer.startsWith('PHOTO:')) photoReferences[post.id] = post.answer.slice(6);
     });
     loadedMemories.forEach(memory => {
@@ -637,6 +663,17 @@ const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperR
 
   loadRoomRef.current = loadRoom;
   activeRoomRef.current = activeRoomId;
+roomDataRef.current = roomData;
+
+const loadMorePosts = useCallback(async () => {
+  if (!roomData || loadingMorePosts || !roomData.postsHasMore) return;
+  setLoadingMorePosts(true);
+  try {
+    await loadRoom(roomData.room.id, { postsOffset: roomData.posts.length });
+  } finally {
+    setLoadingMorePosts(false);
+  }
+}, [roomData, loadingMorePosts, loadRoom]);
 
   useEffect(() => {
     if (!roomData || !user) return;
@@ -928,7 +965,7 @@ const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperR
     if (!roomData) return;
     const refreshIfVisible = () => {
       if (document.visibilityState === 'visible' && activeRoomRef.current) {
-        void loadRoomRef.current(activeRoomRef.current).catch(() => undefined);
+        void loadRoomRef.current(activeRoomRef.current, { poll: true }).catch(() => undefined);
       }
     };
     const onVisibility = () => {
@@ -1930,7 +1967,12 @@ const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperR
                 </div>}
               </>
             )}
-            <button className="recap-toggle" onClick={()=>setShowRecap(value=>!value)}>{showRecap?'FERMER LE RÉCAP':'✦ DÉCOUVRIR LE RÉCAP DU GROUPE'}</button>
+            {roomData.postsHasMore && (
+          <button className="recap-toggle" type="button" disabled={loadingMorePosts} onClick={() => void loadMorePosts()}>
+            {loadingMorePosts ? 'CHARGEMENT...' : 'CHARGER PLUS DE PUBLICATIONS'}
+          </button>
+        )}
+        <button className="recap-toggle" onClick={()=>setShowRecap(value=>!value)}>{showRecap?'FERMER LE RÉCAP':'✦ DÉCOUVRIR LE RÉCAP DU GROUPE'}</button>
             {unlockedFeatures.includes('museum') && <button className="recap-toggle museum-open-toggle" id="feature-museum" type="button" onClick={() => { const opening = !showMuseum; setShowMuseum(opening); if (opening && roomData) api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/museum').then(response => setMuseum(response.data.memories as MuseumMemory[])).catch(() => setNotice('Le musée ne peut pas être chargé pour le moment.')); }}>{showMuseum ? 'FERMER LE MUSÉE' : '✧ OUVRIR LE MUSÉE DES SOUVENIRS · ' + museum.length}</button>}
             {showMuseum && unlockedFeatures.includes('museum') && <div className="museum-panel">
               <div className="museum-heading"><div><span>LES TRACES DE VOTRE PASSAGE</span><h3>Le musée des souvenirs</h3><p>Les moments que vous choisissez de garder, ensemble.</p></div><strong>{museum.length.toString().padStart(2, '0')}</strong></div>
