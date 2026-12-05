@@ -111,7 +111,7 @@ export async function handleRooms(request: Request, env: Env, path: string, meth
     if (!user) return json({ error: "authentication_required" }, 401);
     const roomId = decodeURIComponent(roomManage[1]);
     const room = await env.DB.prepare("SELECT owner_id AS ownerId FROM rooms WHERE id = ?").bind(roomId).first<{ ownerId: string }>();
-    if (!room || room.ownerId !== user.id) return json({ error: "room_owner_only" }, 403);
+    if (!room || room.ownerId === user.id) return json({ error: "room_owner_only" }, 403);
     if (roomManage[2] === "kick") {
       const input = await body(request);
       const targetId = String(input.userId || "");
@@ -137,9 +137,9 @@ export async function handleRooms(request: Request, env: Env, path: string, meth
     const user = await currentUser(request, env);
     if (!user) return json({ error: "authentication_required" }, 401);
     const code = decodeURIComponent(inviteMatch[1]);
-    const input = await body(request);
     const invite = await env.DB.prepare("SELECT room_id AS roomId,expires_at AS expiresAt FROM invites WHERE code=?").bind(code).first<{ roomId: string; expiresAt: number | null }>();
     if (!invite || (invite.expiresAt && invite.expiresAt < Date.now())) return json({ error: "invite_not_found" }, 404);
+    const input = await body(request);
     const displayName = String(input.displayName || user.name || "Un ami").trim().slice(0, 24) || "Un ami";
     await env.DB.prepare("INSERT OR IGNORE INTO room_members (id,room_id,user_id,name,joined_at) VALUES (?,?,?,?,?)").bind(invite.roomId + "_" + user.id, invite.roomId, user.id, displayName, Date.now()).run();
     return json({ roomId: invite.roomId });
