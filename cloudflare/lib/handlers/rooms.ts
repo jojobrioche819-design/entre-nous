@@ -111,7 +111,7 @@ export async function handleRooms(request: Request, env: Env, path: string, meth
     if (!user) return json({ error: "authentication_required" }, 401);
     const roomId = decodeURIComponent(roomManage[1]);
     const room = await env.DB.prepare("SELECT owner_id AS ownerId FROM rooms WHERE id = ?").bind(roomId).first<{ ownerId: string }>();
-    if (!room || room.ownerId === user.id) return json({ error: "room_owner_only" }, 403);
+    if (!room || room.ownerId !== user.id) return json({ error: "room_owner_only" }, 403);
     if (roomManage[2] === "kick") {
       const input = await body(request);
       const targetId = String(input.userId || "");
