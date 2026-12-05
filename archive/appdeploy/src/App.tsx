@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { LockKeyhole } from 'lucide-react';
 import Grimoire from './Grimoire';
+import { islandGrowthLevel as calcIslandGrowthLevel, momentsToNextLevel } from './island';
 
 type Room = { id: string; title: string; ownerId: string; createdAt: number; memberCount?: number; interactionCount?: number };
 type Post = {
@@ -314,7 +315,7 @@ function App() {
     : {};
   const highestVoteCount = Math.max(1, ...Object.values(voteTallies));
   const answeredCount = roomData?.posts.length || 0;
-  const islandGrowthLevel = Math.min(6, Math.floor(answeredCount / 4));
+  const islandGrowthLevel = calcIslandGrowthLevel(answeredCount);
   const islandGrowthNames = ['Île en éveil', 'Premières pousses', 'Jardin vivant', 'Village habité', 'Terre lumineuse', 'Archipel fleuri', 'Sanctuaire du cercle'];
   const personalMoments = roomData?.posts.filter(post => post.userId === user?.userId).length || 0;
   const unlockedFeatures = progressionStages.filter(stage => personalMoments >= stage.at).map(stage => stage.id);
