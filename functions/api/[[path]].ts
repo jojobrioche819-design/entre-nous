@@ -221,18 +221,45 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     const room = await env.DB.prepare("SELECT id,title,owner_id AS ownerId,created_at AS createdAt FROM rooms WHERE id = ?")
       .bind(roomId).first<{id:string;title:string;ownerId:string;createdAt:number}>();
     if (!room) return json({ error: "room_not_found" }, 404);
-    const [memberRows, postRows, reactionRows, commentRows] = await Promise.all([
+    const postsLimit = Math.min(Math.max(Number.parseInt(url.searchParams.get("limit") ?? "30", 10) || 30, 1), 100);
+  const postsOffset = Math.max(Number.parseInt(url.searchParams.get("offset") ?? "0", 10) || 0, 0);
+  const postsSinceParam = Number.parseInt(url.searchParams.get("since") ?? "", 10);
+  const postsSince = Number.isFinite(postsSinceParam) ? postsSinceParam : 0;
+    const [memberRows, postRows, postCountRow, reactionRows, commentRows] = await Promise.all([
       env.DB.prepare("SELECT room_members.user_id AS userId,room_members.name,room_members.joined_at AS joinedAt,users.bio AS bio,users.color AS color FROM room_members LEFT JOIN users ON users.id = room_members.user_id WHERE room_members.room_id = ? ORDER BY room_members.joined_at").bind(roomId).all(),
-      env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_posts' ORDER BY created_at").bind(roomId).all<{payload:string}>(),
+      env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_posts' AND created_at > ? ORDER BY created_at LIMIT ? OFFSET ?").bind(roomId, postsSince, postsLimit, postsOffset).all<{payload:string}>(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM app_records WHERE room_id = ? AND table_name = 'room_posts' AND created_at > ?").bind(roomId, postsSince).first<{total:number}>(),
       env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_post_reactions' ORDER BY created_at").bind(roomId).all<{payload:string}>(),
       env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_post_comments' ORDER BY created_at").bind(roomId).all<{payload:string}>()
     ]);
     const parse = (rows: {payload:string}[] | undefined) => (rows || []).map(row => { try { return JSON.parse(row.payload); } catch { return null; } }).filter(Boolean);
-    return json({ room, members: memberRows.results || [], posts: parse(postRows.results), reactions: parse(reactionRows.results), comments: parse(commentRows.results) });
+    const posts = parse(postRows.results);
+  const postsTotal = postCountRow?.total ?? posts.length;
+  return json({ room, members: memberRows.results || [], posts, postsTotal, postsHasMore: postsOffset + posts.length < postsTotal, reactions: parse(reactionRows.results), comments: parse(commentRows.results) });
   }
 
 
-  // Room membership and invitation lifecycle
+  const postsMatch = path.match(new RegExp("^/api/rooms/([^/]+)/posts$"));
+if (postsMatch && method === "GET") {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "authentication_required" }, 401);
+  const roomId = decodeURIComponent(postsMatch[1]);
+  const membership = await env.DB.prepare("SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ?").bind(roomId, user.id).first();
+  if (!membership) return json({ error: "room_not_found" }, 404);
+  const postsLimit = Math.min(Math.max(Number.parseInt(url.searchParams.get("limit") ?? "30", 10) || 30, 1), 100);
+  const postsOffset = Math.max(Number.parseInt(url.searchParams.get("offset") ?? "0", 10) || 0, 0);
+  const postsSinceParam = Number.parseInt(url.searchParams.get("since") ?? "", 10);
+  const postsSince = Number.isFinite(postsSinceParam) ? postsSinceParam : 0;
+  const [postRows, postCountRow] = await Promise.all([
+    env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_posts' AND created_at > ? ORDER BY created_at LIMIT ? OFFSET ?").bind(roomId, postsSince, postsLimit, postsOffset).all<{payload:string}>(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM app_records WHERE room_id = ? AND table_name = 'room_posts' AND created_at > ?").bind(roomId, postsSince).first<{total:number}>()
+  ]);
+  const posts = (postRows.results || []).map((row) => { try { return JSON.parse(row.payload); } catch { return null; } }).filter(Boolean);
+  const postsTotal = postCountRow?.total ?? posts.length;
+  return json({ posts, postsTotal, postsHasMore: postsOffset + posts.length < postsTotal });
+}
+
+// Room membership and invitation lifecycle
   const roomAction = path.match(/^\/api\/rooms\/([^/]+)\/(leave|invite)$/);
   if (roomAction && method === "POST") {
     const user = await currentUser(request,env);
