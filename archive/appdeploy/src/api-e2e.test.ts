@@ -35,9 +35,9 @@ interface ApiResult {
 async function api(
   method: string,
   path: string,
-  options: { body?: unknown; token?: string } = {},
+  options: { body?: unknown; token?: string; headers?: Record<string, string> } = {},
 ): Promise<ApiResult> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...(options.headers ?? {}) };
   if (options.token) headers.authorization = `Bearer ${options.token}`;
   const init: RequestInit = { method, headers };
   if (options.body !== undefined) {
@@ -56,10 +56,10 @@ async function api(
   return { status: response.status, data };
 }
 
-async function register(name: string): Promise<{ token: string; userId: string; email: string }> {
+async function register(name: string, headers?: Record<string, string>): Promise<{ token: string; userId: string; email: string }> {
   const email = uniqueEmail(name.toLowerCase().replace(/[^a-z]/g, ""));
   const { status, data } = await api("POST", "/api/auth/register", {
-    body: { name, email, password: PASSWORD },
+    body: { name, email, password: PASSWORD }, headers,
   });
   assert.equal(status, 201, `inscription de ${name} : ${JSON.stringify(data)}`);
   assert.equal(typeof data.token, "string");
@@ -202,7 +202,7 @@ describe("parcours principaux de l'API", () => {
     const roomId = creation.data.room.id;
     const inviteCode = creation.data.inviteCode;
     assert.equal(typeof inviteCode, "string");
-    const membre = await register("Judy");
+    const membre = await register("Judy", { "CF-Connecting-IP": "203.0.113.2" });
     const adhesion = await api("POST", `/api/invites/${inviteCode}/join`, { token: membre.token, body: {} });
     assert.equal(adhesion.status, 200, `adhésion au salon : ${JSON.stringify(adhesion.data)}`);
     assert.equal(adhesion.data.roomId, roomId);
