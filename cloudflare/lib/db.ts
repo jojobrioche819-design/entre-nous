@@ -62,7 +62,7 @@ export async function listRecords<T>(env: Env, table: string, roomId: string): P
 
 // Insère ou met à jour un enregistrement de la table app_records.
 export async function saveRecord(env: Env, table: string, record: any) {
-  await env.DB.prepare("INSERT INTO app_records (table_name,id,room_id,owner_id,created_at,payload) VALUES (?,?,?,?,?,?) ON CONFLICT(table_name,id) DO UPDATE SET room_id=excluded.room_id, owner_id=excluded.owner_id, created_at=excluded.created_at, payload=excluded.payload").bind(table, record.id, record.roomId, record.userId || record.fromUserId || record.authorId || null, record.createdAt || record.assignedAt || Date.now(), JSON.stringify(record)).run();
+  await env.DB.prepare("INSERT INTO app_records (table_name,id,room_id,owner_id,created_at,payload) VALUES (?,?,?,?,?,?) ON CONFLICT(table_name,id) DO UPDATE SET room_id=excluded.room_id, owner_id=excluded.owner_id, created_at=excluded.created_at, payload=excluded.payload").bind(table, record.id, record.roomId || null, record.userId || record.fromUserId || record.authorId || null, record.createdAt || record.assignedAt || Date.now(), JSON.stringify(record)).run();
 }
 
 // Supprime un enregistrement de la table app_records.
