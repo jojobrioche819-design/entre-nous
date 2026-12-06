@@ -126,3 +126,24 @@ export const ws = {
     };
   },
 };
+
+// Vérification d'e-mail et mot de passe oublié. Quand Resend refuse l'envoi
+// (compte gratuit sans domaine vérifié), l'erreur porte le code
+// email_not_deliverable dans error.response.data.error et le message explicite
+// en français dans error.message : le client l'affiche tel quel.
+export async function requestVerificationEmail(): Promise<{ already_verified?: boolean }> {
+  const response = await api.post<{ already_verified?: boolean }>('/api/auth/request-verification');
+  return response.data;
+}
+
+export async function verifyEmail(token: string): Promise<void> {
+  await api.get('/api/auth/verify', { params: { token } });
+}
+
+export async function forgotPassword(email: string): Promise<void> {
+  await api.post('/api/auth/forgot-password', { email });
+}
+
+export async function resetPassword(token: string, newPassword: string): Promise<void> {
+  await api.post('/api/auth/reset-password', { token, newPassword });
+}
