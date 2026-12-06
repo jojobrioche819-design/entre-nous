@@ -64,7 +64,7 @@ async function loadLocalPhoto(postId: string): Promise<string | null> {
     request.onerror = () => { db.close(); resolve(null); };
   });
 }
-async function resizePhoto(dataUrl: string, maxSide = 1200): Promise<string> {
+async function resizePhoto(dataUrl: string, maxSide = 900): Promise<string> {
   const image = await new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -76,7 +76,7 @@ async function resizePhoto(dataUrl: string, maxSide = 1200): Promise<string> {
   canvas.width = Math.max(1, Math.round(image.width * scale));
   canvas.height = Math.max(1, Math.round(image.height * scale));
   canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.85);
+  return canvas.toDataURL('image/jpeg', 0.75);
 }
 type MuseumMemory = { id: string; roomId: string; userId: string; name: string; kind: string; title: string; text: string; sourcePostId?: string; photoPath?: string; createdAt: number };
 type Member = { userId: string; name: string; joinedAt: number; bio?: string; color?: string };
