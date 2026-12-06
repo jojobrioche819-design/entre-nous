@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, auth, deleteAccount, invitesClient, profile, ws } from './cloudflare-client';
+import { api, auth, deleteAccount, forgotPassword, invitesClient, profile, requestVerificationEmail, resetPassword, verifyEmail, ws } from './cloudflare-client';
 import type { AuthUser, UserProfile } from './cloudflare-client';
 import {
   ArrowLeft,
@@ -182,6 +182,7 @@ const progressionStages = [
   { id: 'letters', at: 6, title: 'Une enveloppe scellée', name: 'Les lettres sans signature', icon: '✉', description: 'Écris à une personne du salon sans que ton nom lui soit révélé.', tutorial: 'Choisis un destinataire et écris jusqu’à 500 caractères. Seuls toi et la personne qui reçoit la lettre peuvent la lire ; ton identité reste secrète.', anchor: 'feature-letters' },
 ];
 
+
 function shuffleForGroup<T>(items: T[], groupId: string, salt: string): T[] {
   const result = [...items];
   let seed = 0;
@@ -201,7 +202,7 @@ function shuffleForGroup<T>(items: T[], groupId: string, salt: string): T[] {
 
 function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');   const [forgotEmail, setForgotEmail] = useState('');   const [forgotMessage, setForgotMessage] = useState('');   const [resetToken, setResetToken] = useState('');   const [resetPasswordValue, setResetPasswordValue] = useState('');   const [resetMessage, setResetMessage] = useState('');   const [verifyMessage, setVerifyMessage] = useState('');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authName, setAuthName] = useState('');
@@ -229,7 +230,7 @@ function App() {
   const [homeMood, setHomeMood] = useState('question');
   const [revealPrompt, setRevealPrompt] = useState(false);
   const [showProfile, setShowProfile] = useState(false); const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
-  const [profileBio, setProfileBio] = useState(localStorage.getItem('en-bio') || '');
+  const [emailVerified, setEmailVerified] = useState(false); const [profileBio, setProfileBio] = useState(localStorage.getItem('en-bio') || '');
   const [profileColor, setProfileColor] = useState(localStorage.getItem('en-color') || 'lime');
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
@@ -890,7 +891,7 @@ const loadMorePosts = useCallback(async () => {
   }
 
   useEffect(() => {
-    const code = invitesClient.getPendingCode();
+    const params = new URLSearchParams(window.location.search); const verifyToken = params.get('verify'); const resetTokenParam = params.get('reset'); if (verifyToken || resetTokenParam) { window.history.replaceState({}, '', window.location.pathname + window.location.hash); } if (verifyToken) { verifyEmail(verifyToken).then(() => { setVerifyMessage('Ton adresse e-mail est vérifiée. Bienvenue !'); }).catch(() => { setVerifyMessage('Ce lien de vérification est invalide ou expiré.'); }); } if (resetTokenParam) { setResetToken(resetTokenParam); setAuthMode('reset'); } const code = invitesClient.getPendingCode();
     if (code) setPendingInvite(code);
     auth
       .getUser()
@@ -903,7 +904,7 @@ const loadMorePosts = useCallback(async () => {
           setProfileBio(savedProfile.bio || '');
           setProfileColor(savedProfile.color || '');
           localStorage.setItem('en-bio', savedProfile.bio || '');
-          localStorage.setItem('en-color', savedProfile.color || '');
+          localStorage.setItem('en-color', savedProfile.color || ''); setEmailVerified(Boolean((savedProfile as UserProfile & { email_verified?: boolean }).email_verified));
         } catch {
           // Le profil local reste utilise tant que le serveur est indisponible.
         }
@@ -1057,7 +1058,7 @@ const loadMorePosts = useCallback(async () => {
     }
   }
 
-  async function createRoom(event: React.FormEvent) {
+  async function requestForgotPassword(event: React.FormEvent) { event.preventDefault(); setBusy(true); setForgotMessage(''); try { await forgotPassword(forgotEmail.trim()); setForgotMessage("Si un compte existe pour cette adresse, un e-mail de réinitialisation vient d'être envoyé. Pense à vérifier tes courriers indésirables."); } catch (error) { setForgotMessage(error instanceof Error ? error.message : "Impossible d'envoyer l'e-mail de réinitialisation."); } finally { setBusy(false); } } async function submitNewPassword(event: React.FormEvent) { event.preventDefault(); if (resetPasswordValue.length < 10) { setResetMessage('Le mot de passe doit contenir au moins 10 caractères.'); return; } setBusy(true); setResetMessage(''); try { await resetPassword(resetToken, resetPasswordValue); setResetMessage('Mot de passe mis à jour. Tu peux te connecter avec ton nouveau mot de passe.'); setResetPasswordValue(''); } catch (error) { setResetMessage(error instanceof Error ? error.message : 'Ce lien de réinitialisation est invalide ou expiré.'); } finally { setBusy(false); } } async function resendVerificationEmail() { setBusy(true); try { const result = await requestVerificationEmail(); setNotice(result.already_verified ? 'Ton adresse e-mail est déjà vérifiée.' : "E-mail de vérification envoyé. Pense à vérifier tes courriers indésirables."); } catch (error) { setNotice(error instanceof Error ? error.message : "Impossible d'envoyer l'e-mail de vérification."); } finally { setBusy(false); } } async function createRoom(event: React.FormEvent) {
     event.preventDefault();
     if (!roomTitle.trim()) return;
     setBusy(true);
@@ -1429,19 +1430,19 @@ const loadMorePosts = useCallback(async () => {
               plus de nous.
             </span>
           </div>
-          <form onSubmit={signIn} className="auth-form" style={{display:'grid',gap:12,width:'100%',maxWidth:380,margin:'0 auto'}}>
+          <form onSubmit={authMode === 'forgot' ? requestForgotPassword : authMode === 'reset' ? submitNewPassword : signIn} className="auth-form" style={{display:'grid',gap:12,width:'100%',maxWidth:380,margin:'0 auto'}}>
             <div style={{display:'flex',gap:8,justifyContent:'center'}}>
               <button type="button" className={authMode==='login'?'primary-button':'secondary-button'} onClick={()=>setAuthMode('login')}>Connexion</button>
               <button type="button" className={authMode==='register'?'primary-button':'secondary-button'} onClick={()=>setAuthMode('register')}>Créer un compte</button>
             </div>
             {authMode==='register' && <input aria-label="Pseudo" placeholder="Ton prénom ou pseudo" autoComplete="nickname" maxLength={24} required value={authName} onChange={event=>setAuthName(event.target.value)} style={{padding:'13px 15px',borderRadius:12,border:'1px solid rgba(255,255,255,.24)',background:'rgba(255,255,255,.10)',color:'inherit',font:'inherit',width:'100%',boxSizing:'border-box'}} />}
-            <input aria-label="Adresse e-mail" type="email" placeholder="Adresse e-mail" autoComplete="email" required value={authEmail} onChange={event=>setAuthEmail(event.target.value)} style={{padding:'13px 15px',borderRadius:12,border:'1px solid rgba(255,255,255,.24)',background:'rgba(255,255,255,.10)',color:'inherit',font:'inherit',width:'100%',boxSizing:'border-box'}} />
-            <input aria-label="Mot de passe" type="password" placeholder="Mot de passe (10 caractères minimum)" autoComplete={authMode==='register'?'new-password':'current-password'} minLength={authMode==='register'?10:1} required value={authPassword} onChange={event=>setAuthPassword(event.target.value)} style={{padding:'13px 15px',borderRadius:12,border:'1px solid rgba(255,255,255,.24)',background:'rgba(255,255,255,.10)',color:'inherit',font:'inherit',width:'100%',boxSizing:'border-box'}} />
+            <input aria-label="Adresse e-mail" type="email" placeholder="Adresse e-mail" autoComplete="email" hidden={authMode==='reset'} required={authMode!=='reset'} value={authMode==='forgot'?forgotEmail:authEmail} onChange={event=>authMode==='forgot'?setForgotEmail(event.target.value):setAuthEmail(event.target.value)} style={{padding:'13px 15px',borderRadius:12,border:'1px solid rgba(255,255,255,.24)',background:'rgba(255,255,255,.10)',color:'inherit',font:'inherit',width:'100%',boxSizing:'border-box'}} />
+            <input aria-label="Mot de passe" type="password" placeholder="Mot de passe (10 caractères minimum)" autoComplete={authMode==='register'||authMode==='reset'?'new-password':'current-password'} hidden={authMode==='forgot'} minLength={authMode==='register'||authMode==='reset'?10:1} required={authMode!=='forgot'} value={authMode==='reset'?resetPasswordValue:authPassword} onChange={event=>authMode==='reset'?setResetPasswordValue(event.target.value):setAuthPassword(event.target.value)} style={{padding:'13px 15px',borderRadius:12,border:'1px solid rgba(255,255,255,.24)',background:'rgba(255,255,255,.10)',color:'inherit',font:'inherit',width:'100%',boxSizing:'border-box'}} />
             <button className="primary-button sign-button" type="submit" disabled={busy}>
-              <LogIn size={18} /> {busy?'Connexion…':authMode==='register'?'Créer mon compte':'Se connecter pour jouer'} <ArrowUpRight size={18} />
+              <LogIn size={18} /> {busy?'Connexion…':authMode==='register'?'Créer mon compte':authMode === 'forgot' ? 'Envoyer le lien de réinitialisation' : authMode === 'reset' ? 'Définir le nouveau mot de passe' : 'Se connecter pour jouer'} <ArrowUpRight size={18} />
             </button>
           </form>
-          <p className="fineprint">Compte privé · Tes salons restent accessibles sur cet appareil et les suivants</p>
+          {authMode==='login' && (<p className="fineprint"><button type="button" style={{background:'none',border:'none',color:'inherit',textDecoration:'underline',cursor:'pointer',font:'inherit',padding:0}} onClick={() => { setForgotEmail(authEmail); setForgotMessage(''); setAuthMode('forgot'); }}>Mot de passe oublié ?</button></p>)} {(authMode==='forgot' || authMode==='reset') && (<p className="fineprint"><button type="button" style={{background:'none',border:'none',color:'inherit',textDecoration:'underline',cursor:'pointer',font:'inherit',padding:0}} onClick={() => { setAuthMode('login'); setForgotMessage(''); setResetMessage(''); }}>Retour à la connexion</button></p>)} {verifyMessage && (<p className="fineprint">{verifyMessage}</p>)} {forgotMessage && (<p className="fineprint">{forgotMessage}</p>)} {resetMessage && (<p className="fineprint">{resetMessage}</p>)} <p className="fineprint">Compte privé · Tes salons restent accessibles sur cet appareil et les suivants</p>
         </section>
         {notice && <div className="toast">{notice}</div>}
       </main>
@@ -2170,7 +2171,7 @@ const loadMorePosts = useCallback(async () => {
             <button className="modal-close" onClick={() => setShowProfile(false)}><X size={18}/></button>
             <div className="modal-spark"><Crown size={24}/></div>
             <div className="eyebrow">TA PETITE SIGNATURE</div>
-            <h2>Ton profil.</h2>
+            <h2>Ton profil.</h2> {!emailVerified ? (<div><p className="fineprint">Ton adresse e-mail ({user.email}) n'est pas encore vérifiée. La vérification ne bloque rien : ton compte reste utilisable.</p><button type="button" className="secondary-button" onClick={resendVerificationEmail} disabled={busy}>Renvoyer l'e-mail de vérification</button></div>) : (<p className="fineprint">Adresse e-mail vérifiée ✓</p>)}
             <label className="profile-label">PSEUDO</label>
             <input className="profile-input" value={pseudo} onChange={event => setPseudo(event.target.value)} maxLength={24}/>
             <label className="profile-label">CE QU’ON DOIT SAVOIR DE TOI</label>
@@ -2178,7 +2179,7 @@ const loadMorePosts = useCallback(async () => {
             <div className="profile-colors">
               {['lime','violet','coral'].map(color => <button key={color} className={'profile-color '+color+(profileColor===color?' chosen':'')} onClick={() => setProfileColor(color)} aria-label={'Couleur '+color}/>)}
             </div>
-            <button className="primary-button" onClick={async () => { try { const saved: UserProfile = await profile.updateProfile({ bio: profileBio, color: profileColor }); localStorage.setItem('en-bio', saved.bio); localStorage.setItem('en-color', saved.color); setProfileBio(saved.bio); setProfileColor(saved.color); setShowProfile(false); setNotice('Profil mis à jour.'); } catch { setNotice("Impossible d'enregistrer le profil sur le serveur."); } }}>Enregistrer mon profil <Check size={16}/></button><button className="secondary-button" onClick={() => void auth.signOut()}>Se déconnecter</button>{confirmDeleteAccount ? (<div><p>Supprimer définitivement ton compte ? Cette action est définitive : ton compte, tes publications et tes appartenances aux salons seront supprimés.</p><button className="secondary-button" onClick={async () => { try { await deleteAccount(); } catch { setNotice("Impossible de supprimer le compte. Réessaie plus tard."); setConfirmDeleteAccount(false); } }}>Oui, supprimer définitivement mon compte</button><button className="secondary-button" onClick={() => setConfirmDeleteAccount(false)}>Annuler</button></div>) : (<button className="secondary-button" onClick={() => setConfirmDeleteAccount(true)}>Supprimer mon compte</button>)}
+            <button className="primary-button" onClick={async () => { try { const saved: UserProfile = await profile.updateProfile({ bio: profileBio, color: profileColor }); localStorage.setItem('en-bio', saved.bio); localStorage.setItem('en-color', saved.color); setProfileBio(saved.bio); setProfileColor(saved.color); setEmailVerified(Boolean((saved as UserProfile & { email_verified?: boolean }).email_verified)); setShowProfile(false); setNotice('Profil mis à jour.'); } catch { setNotice("Impossible d'enregistrer le profil sur le serveur."); } }}>Enregistrer mon profil <Check size={16}/></button><button className="secondary-button" onClick={() => void auth.signOut()}>Se déconnecter</button>{confirmDeleteAccount ? (<div><p>Supprimer définitivement ton compte ? Cette action est définitive : ton compte, tes publications et tes appartenances aux salons seront supprimés.</p><button className="secondary-button" onClick={async () => { try { await deleteAccount(); } catch { setNotice("Impossible de supprimer le compte. Réessaie plus tard."); setConfirmDeleteAccount(false); } }}>Oui, supprimer définitivement mon compte</button><button className="secondary-button" onClick={() => setConfirmDeleteAccount(false)}>Annuler</button></div>) : (<button className="secondary-button" onClick={() => setConfirmDeleteAccount(true)}>Supprimer mon compte</button>)}
           </section>
         </div>
       )}
