@@ -83,3 +83,35 @@ export async function ensureProfileColumns(env: Env): Promise<void> {
     }
   }
 }
+
+// Migration défensive des jetons d'e-mail (vérification d'adresse et
+// réinitialisation de mot de passe) : CREATE TABLE IF NOT EXISTS ne migre
+// pas une base D1 live créée avant la table, et la colonne email_verified
+// n'existe pas sur les comptes créés avant elle. Appelée depuis les routes
+// d'authentification et de profil concernées.
+export async function ensureEmailTokensMigration(env: Env): Promise<void> {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS email_tokens (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      purpose TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at INTEGER NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    )`,
+  ).run();
+  await env.DB.prepare(
+    "CREATE INDEX IF NOT EXISTS email_tokens_email_idx ON email_tokens(email, purpose)",
+  ).run();
+  await env.DB.prepare(
+    "CREATE INDEX IF NOT EXISTS email_tokens_expiry_idx ON email_tokens(expires_at)",
+  ).run();
+  const columns = await env.DB.prepare("PRAGMA table_info(users)").all<{ name: string }>();
+  const hasEmailVerified = (columns.results ?? []).some((column) => column.name === "email_verified");
+  if (!hasEmailVerified) {
+    await env.DB.prepare(
+      "ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0",
+    ).run();
+  }
+}
