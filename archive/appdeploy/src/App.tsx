@@ -379,7 +379,7 @@ const roomDataRef = useRef<RoomData | null>(null);
       // accords qui évoluent et quelques notes cristallines très discrètes.
       const bus = context.createGain();
       bus.gain.setValueAtTime(0.0001, context.currentTime);
-      bus.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.5 * ambienceVolume / 100), context.currentTime + 2.8);
+      bus.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.7 * ambienceVolume / 100), context.currentTime + 2.8);
       bus.connect(masterGainRef.current || context.destination);
       ambienceGainRef.current = bus;
 
@@ -502,6 +502,7 @@ const roomDataRef = useRef<RoomData | null>(null);
     if (!button || button.disabled || button.dataset.silent === 'true') return;
     if (target.closest('.ambience-control')) return;
     const previous = lastSoundAtRef.current;
+    ensureAudio();
     window.setTimeout(() => {
       if (soundEnabled && lastSoundAtRef.current === previous) playSound('tap');
     }, 12);
