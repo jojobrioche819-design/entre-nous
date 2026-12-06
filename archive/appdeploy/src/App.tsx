@@ -375,8 +375,8 @@ const roomDataRef = useRef<RoomData | null>(null);
       const context = ensureAudio();
       if (!context || ambienceNodesRef.current.length) return;
 
-      // Composition originale « Clairière nocturne » : nappes lentes,
-      // accords qui évoluent et quelques notes cristallines très discrètes.
+      // Nouvelle ambiance « Brise du soir » : nappe douce et simple,
+      // accords lents et chauds, respiration douce et notes rares.
       const bus = context.createGain();
       bus.gain.setValueAtTime(0.0001, context.currentTime);
       bus.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.7 * ambienceVolume / 100), context.currentTime + 2.8);
@@ -393,35 +393,30 @@ const roomDataRef = useRef<RoomData | null>(null);
       dry.connect(bus);
       filter.connect(dry);
 
-      const convolver = context.createConvolver();
-      const impulseLength = Math.floor(context.sampleRate * 2.7);
-      const impulse = context.createBuffer(2, impulseLength, context.sampleRate);
-      for (let channel = 0; channel < 2; channel += 1) {
-        const samples = impulse.getChannelData(channel);
-        for (let i = 0; i < impulseLength; i += 1) {
-          samples[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / impulseLength, 3.2);
-        }
-      }
-      convolver.buffer = impulse;
-      const wet = context.createGain();
-      wet.gain.value = 0.24;
-      filter.connect(convolver);
-      convolver.connect(wet);
-      wet.connect(bus);
-
+      // Respiration lente : un LFO très doux module le gain du bus.
+      const breath = context.createOscillator();
+      breath.type = 'sine';
+      breath.frequency.value = 0.07;
+      const breathDepth = context.createGain();
+      breathDepth.gain.value = 0.1;
+      breath.connect(breathDepth);
+      breathDepth.connect(bus.gain);
+      breath.start();
+      ambienceNodesRef.current.push(breath);
+      
       const chords = [
-        [146.83, 174.61, 220, 329.63],
-        [116.54, 146.83, 174.61, 220],
-        [174.61, 220, 261.63, 392],
-        [130.81, 196, 261.63, 293.66],
+        [130.81, 164.81, 196.0],
+        [110.0, 164.81, 220.0],
+        [146.83, 196.0, 246.94],
+        [98.0, 146.83, 220.0],
       ];
       const voices = chords[0];
-      const voiceLevels = [0.24, 0.18, 0.12, 0.045];
+      const voiceLevels = [0.16, 0.12, 0.09];
 
       voices.forEach((frequency, index) => {
         const oscillator = context.createOscillator();
         const tone = context.createGain();
-        oscillator.type = 'sine';
+        oscillator.type = index === 2 ? 'triangle' : 'sine';
         oscillator.frequency.value = frequency;
         oscillator.detune.value = index % 2 === 0 ? -3 : 3;
         tone.gain.value = voiceLevels[index];
@@ -454,10 +449,10 @@ const roomDataRef = useRef<RoomData | null>(null);
         const nextChord = chords[progressionIndex];
         const now = context.currentTime;
         ambienceNodesRef.current.forEach((oscillator, index) => {
-          oscillator.frequency.setTargetAtTime(nextChord[index], now, 2.6);
+          if (index > 0) oscillator.frequency.setTargetAtTime(nextChord[index - 1], now, 3);
         });
-        playChime(chimeNotes[progressionIndex]);
-      }, 9800);
+        if (progressionIndex % 2 === 0) playChime(chimeNotes[progressionIndex]);
+      }, 12000);
     } catch {
       // L'ambiance reste facultative selon les capacités du navigateur.
     }
@@ -930,6 +925,22 @@ const loadMorePosts = useCallback(async () => {
       )
       .finally(() => setLoading(false));
   }, [loadRooms]);
+  // Premier geste de l'utilisateur : créer et reprendre le contexte audio,
+  // puis démarrer l'ambiance, où que ce soit sur la page.
+  useEffect(() => {
+    const unlockAudio = () => {
+      const context = ensureAudio();
+      if (context) startAmbience();
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+    window.addEventListener('pointerdown', unlockAudio);
+    window.addEventListener('keydown', unlockAudio);
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, []);
 
   useEffect(() => {
     if (!user) return;
