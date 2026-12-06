@@ -1144,16 +1144,16 @@ const loadMorePosts = useCallback(async () => {
       const response = await api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/posts', {
         kind: 'photo',
         prompt: currentPrompt,
-        answer: 'PHOTO:local',
+        answer: 'PHOTO:local', photoData: resized,
       });
-      await saveLocalPhoto(response.data.post.id, resized);
+      // Photo partagée via D1 : plus d'enregistrement local.
       setPhotoUrls(current => ({ ...current, [response.data.post.id]: resized }));
       
       await loadRoom(roomData.room.id);
       setNotice('Ta photo a rejoint le carnet du groupe ✳');
       if (soundEnabled) playSound('success');
     } catch {
-      setNotice('La photo n’a pas pu être enregistrée dans ton navigateur. Réessaie.');
+      setNotice('La photo n’a pas pu être envoyée. Réessaie.');
     } finally {
       setPhotoBusy(false);
       event.target.value = '';
