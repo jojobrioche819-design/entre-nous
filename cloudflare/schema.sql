@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   bio TEXT NOT NULL DEFAULT '',
-  color TEXT NOT NULL DEFAULT ''
+  color TEXT NOT NULL DEFAULT '',
+  email_verified INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -18,7 +19,6 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expires_at);
-
 CREATE TABLE IF NOT EXISTS rooms (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
@@ -26,7 +26,6 @@ CREATE TABLE IF NOT EXISTS rooms (
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS room_members (
-  id TEXT PRIMARY KEY,
   room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
@@ -34,13 +33,12 @@ CREATE TABLE IF NOT EXISTS room_members (
   UNIQUE(room_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS room_members_user_idx ON room_members(user_id);
-CREATE INDEX IF NOT EXISTS room_members_room_idx ON room_members(room_id);
 
 -- Typed JSON payloads preserve the existing AppDeploy record shapes during the
--- incremental API port. Dedicated relational tables can replace these safely later.
+-- Cloudflare migration. Dedicated relational tables can replace these safely later.
 CREATE TABLE IF NOT EXISTS app_records (
-  table_name TEXT NOT NULL,
   id TEXT NOT NULL,
+  table_name TEXT NOT NULL,
   room_id TEXT,
   owner_id TEXT,
   created_at INTEGER,
@@ -54,9 +52,9 @@ CREATE TABLE IF NOT EXISTS invites (
   code TEXT PRIMARY KEY,
   room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
   created_by TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  expires_at INTEGER
+  expires_at INTEGER NOT NULL
 );
+
 CREATE TABLE IF NOT EXISTS realtime_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   room_id TEXT NOT NULL,
@@ -65,3 +63,19 @@ CREATE TABLE IF NOT EXISTS realtime_events (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS realtime_events_room_idx ON realtime_events(room_id, id);
+
+-- Jetons d'e-mail à usage unique (vérification d'adresse et réinitialisation
+-- de mot de passe). Seul le hachage SHA-256 du jeton est stocké ; le jeton en
+-- clair ne figure que dans l'e-mail envoyé. La base live, créée avant cette
+-- table, est migrée par ensureEmailTokensMigration() (cloudflare/lib/db.ts).
+CREATE TABLE IF NOT EXISTS email_tokens (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS email_tokens_email_idx ON email_tokens(email, purpose);
+CREATE INDEX IF NOT EXISTS email_tokens_expiry_idx ON email_tokens(expires_at);
