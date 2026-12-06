@@ -305,8 +305,8 @@ export async function handleSocial(request: Request, env: Env, path: string, met
       return json({ ok: true });
     }
   }
-  // Photo storage uses the optional R2 binding. No bucket or billing is activated
-  // by this code; uploads stay unavailable until the owner explicitly configures it.
+  // Photos partagées : stockage gratuit dans la base D1 existante (base64).
+  // Aucun service payant, aucun bucket R2 : les données sont lues depuis D1.
   const photoUpload = path.match(/^\/api\/rooms\/([^/]+)\/photos$/);
   const photoUrl = path.match(/^\/api\/rooms\/([^/]+)\/photo-url$/);
   if ((photoUpload && method === "POST") || (photoUrl && method === "GET")) {
@@ -314,7 +314,7 @@ export async function handleSocial(request: Request, env: Env, path: string, met
     if (!user) return json({ error: "authentication_required" }, 401);
     const roomId = decodeURIComponent((photoUpload || photoUrl as RegExpMatchArray)[1]);
     if (!await isRoomMember(env, roomId, user.id)) return json({ error: "room_access_denied" }, 403);
-    if (!env.PHOTOS) return json({ error: "photo_storage_not_configured", message: "Le stockage photo sera activé après configuration du bucket gratuit." }, 503);
+    // Les photos partagées sont stockées dans D1 : aucun bucket n'est requis.
     if (photoUpload && method === "POST") {
       const input = await body(request);
       const contentType = String(input.contentType || "");
@@ -322,41 +322,27 @@ export async function handleSocial(request: Request, env: Env, path: string, met
       const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(input.data || ""));
       if (!match || match[1] !== contentType) return json({ error: "invalid_image_data" }, 400);
       const encoded = match[2];
-      if (encoded.length > 5600000) return json({ error: "image_too_large_max_4mb" }, 413);
-      const binary = atob(encoded);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      if (bytes.byteLength > 4 * 1024 * 1024) return json({ error: "image_too_large_max_4mb" }, 413);
-      const extension = contentType === "image/jpeg" ? "jpg" : contentType.split("/")[1];
-      const objectKey = "rooms/" + roomId + "/photos/" + crypto.randomUUID() + "." + extension;
-      // Hard storage ceiling of 8 GiB per application, below the 10 GB-month
-      // R2 free storage allowance. Existing data is never automatically deleted.
-      let storedBytes = 0;
-      let cursor: string | undefined;
-      do {
-        const listed = await env.PHOTOS.list({ prefix: "rooms/", limit: 1000, cursor });
-        for (const object of listed.objects) storedBytes += object.size;
-        if (storedBytes + bytes.byteLength > 8 * 1024 * 1024 * 1024) {
-          return json({ error: "photo_storage_limit_reached", message: "La capacité photo gratuite prévue pour l'application est atteinte." }, 507);
-        }
-        cursor = listed.truncated ? listed.cursor : undefined;
-      } while (cursor);
-      await env.PHOTOS.put(objectKey, bytes, { httpMetadata: { contentType }, customMetadata: { roomId, uploadedBy: user.id } });
+      if (encoded.length > 200000) return json({ error: "image_too_large_max_150kb" }, 413);
+      // La photo partagée est stockée telle quelle en base64 dans D1.
+      // Limite : ~150 Ko en base64 (JPEG 900 px, qualité 0,75 côté client).
+      // (aucune conversion binaire : la photo reste en base64 dans D1)
+      // D1 : une ligne par photo, liée à la publication par son identifiant.
+      const postId = crypto.randomUUID();      const objectKey = "PHOTO:" + postId;      await saveRecord(env, "room_photos", { id: postId, roomId, postId, contentType, data: encoded, createdAt: Date.now() });
       const member = await env.DB.prepare("SELECT name FROM room_members WHERE room_id=? AND user_id=?").bind(roomId, user.id).first<{ name: string }>();
-      const post = { id: crypto.randomUUID(), roomId, userId: user.id, name: member?.name || user.name, kind: "photo", prompt: String(input.prompt || "Défi photo").trim().slice(0, 240), answer: "PHOTO:" + objectKey, createdAt: Date.now() };
+      const post = { id: postId, roomId, userId: user.id, name: member?.name || user.name, kind: "photo", prompt: String(input.prompt || "Défi photo").trim().slice(0, 240), answer: objectKey, createdAt: Date.now() };
       try {
         await saveRecord(env, "room_posts", post);
       } catch {
-        await env.PHOTOS.delete(objectKey);
+        await removeRecord(env, "room_photos", postId);
         return json({ error: "photo_post_failed" }, 500);
       }
       return json({ post, photoUrl: "data:" + contentType + ";base64," + encoded }, 201);
     }
     if (photoUrl && method === "GET") {
       const url = new URL(request.url);
-      const objectKey = url.searchParams.get("path") || "";
-      if (!objectKey.startsWith("rooms/" + roomId + "/photos/") || objectKey.includes("..")) return json({ error: "photo_access_denied" }, 403);
-      const object = await env.PHOTOS.get(objectKey);
+      const key = url.searchParams.get("path") || "";
+      if (key && !key.startsWith("rooms/")) {       const shared = await getRecord<any>(env, "room_photos", key);       if (!shared || shared.roomId !== roomId) return json({ error: "photo_not_found" }, 404);       return json({ url: "data:" + (shared.contentType || "image/jpeg") + ";base64," + shared.data });     }     if (!key.startsWith("rooms/" + roomId + "/photos/") || key.includes("..")) return json({ error: "photo_access_denied" }, 403);
+      if (!env.PHOTOS) return json({ error: "photo_not_found" }, 404);    const object = await env.PHOTOS.get(key);
       if (!object) return json({ error: "photo_not_found" }, 404);
       const contentType = object.httpMetadata?.contentType || "application/octet-stream";
       if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) return json({ error: "photo_type_invalid" }, 415);
