@@ -220,3 +220,24 @@ describe("parcours principaux de l'API", () => {
     assert.equal(lecture.data.error, "room_not_found");
   });
 });
+
+test("photo publiée par un membre, récupérable par un autre membre", async () => {
+  const auteur = await register("Karl");
+  const creation = await api("POST", "/api/rooms", { token: auteur.token, body: { title: "Salon des photos" } });
+  assert.equal(creation.status, 201, `création du salon : ${JSON.stringify(creation.data)}`);
+  const roomId = creation.data.room.id;
+  const inviteCode = creation.data.inviteCode;
+  const membre = await register("Léa", { "CF-Connecting-IP": "203.0.113.3" });
+  const adhesion = await api("POST", `/api/invites/${inviteCode}/join`, { token: membre.token, body: {} });
+  assert.equal(adhesion.status, 200, `adhésion au salon : ${JSON.stringify(adhesion.data)}`);
+  const photo = "data:image/jpeg;base64,aGVsbG8td29ybGQtdGVzdA==";
+  const publication = await api("POST", `/api/rooms/${roomId}/posts`, {
+    token: auteur.token,
+    body: { kind: "photo", prompt: "Défi photo", answer: "PHOTO:local", photoData: photo },
+  });
+  assert.equal(publication.status, 201, `publication de la photo : ${JSON.stringify(publication.data)}`);
+  assert.ok(publication.data.post.answer.startsWith("PHOTO:"), "la publication doit référencer la photo partagée");
+  const lecture = await api("GET", `/api/rooms/${roomId}/photo-url?path=${encodeURIComponent(publication.data.post.answer.slice(6))}`, { token: membre.token });
+  assert.equal(lecture.status, 200, `lecture de la photo par un autre membre : ${JSON.stringify(lecture.data)}`);
+  assert.equal(lecture.data.url, photo);
+});
