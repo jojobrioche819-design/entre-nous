@@ -123,7 +123,7 @@
 .prompt-revealed .prompt-question {animation:question-reveal .42s cubic-bezier(.2,.8,.2,1) both;}
 @keyframes question-reveal {from{opacity:0;transform:translateY(14px) rotateX(-12deg);filter:blur(5px)}to{opacity:1;transform:none;filter:blur(0)}}
 .next-prompt {display:block;margin-top:24px;font-size:9px;font-weight:900;letter-spacing:.16em;}
-.card-actions {display:flex;align-items:center;justify-content:space-between;padding:3px 4px 15px;color:#858d83;font-size:10px;letter-spacing:.12em;}
+.card-actions {display:flex;align-items:center;justify-content:space-between;padding:3px 4px 15px;color:#cdd8cc;font-size:10px;letter-spacing:.12em;}
 .skip-card {display:inline-flex;align-items:center;gap:8px;padding:10px 0;color:#cbd2c7;background:transparent;cursor:pointer;font-size:11px;}
 .skip-card:hover { color:#d8ff65; }
 
@@ -1029,7 +1029,7 @@ body {
   transform: rotate(-5deg);
 }
 .wordmark { color: #f4f0e8; letter-spacing: .2em; font-size: 11px; }
-.top-note, .fineprint { color: #8c908b !important; }
+.top-note, .fineprint { color: #c3cec3 !important; }
 .eyebrow { color: #d8ff65; font-size: 9px; letter-spacing: .2em; }
 .auth-hero { padding: clamp(42px, 9vh, 86px) 0 32px; max-width: 780px; }
 .auth-hero h1, .home-hero h1 {
@@ -1136,7 +1136,7 @@ h1 em { color: #d8ff65; font-style: normal; }
   color: #20231f;
 }
 .prompt-card h2 { font-family: 'DM Sans', sans-serif; font-weight: 800; letter-spacing: -.045em; }
-.prompt-meta { color: #77796e; }
+.prompt-meta { color: #5d6156; }
 .prompt-hint { color: #66695f; }
 .next-prompt { color: #3b5930; }
 .answer-form label { color: #d8ff65; }
@@ -3970,5 +3970,10 @@ body {
 
 
 
+
+
+
+/* Contraste (5 déc. 2026) : le titre du fil vide héritait du blanc des titres de salon, illisible sur sa carte claire. */
+.room-screen .empty-feed h3{color:#2e2620!important;}
 
 
