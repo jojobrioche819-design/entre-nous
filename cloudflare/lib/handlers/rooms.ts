@@ -1,6 +1,6 @@
 import type { Env } from "../types.ts";
 import { body, clientIp, json } from "../http.ts";
-import { checkRateLimit, currentUser, isRoomMember } from "../db.ts";
+import { checkRateLimit, currentUser, ensureProfileColumns, isRoomMember } from "../db.ts";
 import { bytesToHex } from "../crypto.ts";
 
 // Salons et invitations : liste, création, lecture, publications paginées, départ/invitation,
@@ -43,6 +43,7 @@ export async function handleRooms(request: Request, env: Env, path: string, meth
     if (!membership) return json({ error: "room_not_found" }, 404);
     const room = await env.DB.prepare("SELECT id,title,owner_id AS ownerId,created_at AS createdAt FROM rooms WHERE id = ?").bind(roomId).first<{ id: string; title: string; ownerId: string; createdAt: number }>();
     if (!room) return json({ error: "room_not_found" }, 404);
+    await ensureProfileColumns(env);
     const url = new URL(request.url);
     const postsLimit = Math.min(Math.max(Number.parseInt(url.searchParams.get("limit") ?? "30", 10) || 30, 1), 100);
     const postsOffset = Math.max(Number.parseInt(url.searchParams.get("offset") ?? "0", 10) || 0, 0);
