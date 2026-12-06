@@ -49,12 +49,11 @@ export async function handleSocial(request: Request, env: Env, path: string, met
       const input = await body(request);
       const kind = ["question", "dilemma", "vote", "photo"].includes(String(input.kind)) ? String(input.kind) : "question";
       const prompt = String(input.prompt || "").trim().slice(0, 240);
-      const answer = String(input.answer || "").trim().slice(0, 1200);
+      const answer = String(input.answer || "").trim().slice(0, 1200); const photoData = kind === "photo" ? String(input.photoData || "") : ""; const photoMatch = photoData ? photoData.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/) : null; if (photoData && !photoMatch) return json({ error: "invalid_image_data" }, 400); if (photoMatch && photoMatch[2].length > 200000) return json({ error: "image_too_large_max_150kb" }, 413);
       if (!prompt || !answer) return json({ error: "answer_required" }, 400);
       if (kind === "vote" && (!input.targetId || !await isRoomMember(env, roomId, String(input.targetId)))) return json({ error: "vote_target_not_in_room" }, 400);
-      const post = { id: crypto.randomUUID(), roomId, userId: user.id, name: me?.name || user.name, kind, prompt, answer, targetId: kind === "vote" ? input.targetId : undefined, createdAt: Date.now() };
-      await saveRecord(env, "room_posts", post);
-      return json({ post }, 201);
+      const postId = crypto.randomUUID(); const post = { id: postId, roomId, userId: user.id, name: me?.name || user.name, kind, prompt, answer, targetId: kind === "vote" ? input.targetId : undefined, createdAt: Date.now() };
+      await saveRecord(env, "room_posts", post); if (photoMatch) { await saveRecord(env, "room_photos", { id: postId, roomId, postId, contentType: photoMatch[1], data: photoMatch[2], createdAt: Date.now() }); } return json({ post }, 201);
     }
     if (postReaction && method === "POST") {
       const post = await getRecord<any>(env, "room_posts", postReaction[2]);
