@@ -69,3 +69,17 @@ export async function saveRecord(env: Env, table: string, record: any) {
 export async function removeRecord(env: Env, table: string, id: string) {
   await env.DB.prepare("DELETE FROM app_records WHERE table_name = ? AND id = ?").bind(table, id).run();
 }
+
+// Auto-migration du profil : la table users du D1 live a été créée avant l'ajout des colonnes bio et color (lot 8) ; CREATE TABLE IF NOT EXISTS ne les ajoute jamais. Chaque ALTER est isolé : l'erreur « colonne déjà existante » est ignorée.
+export async function ensureProfileColumns(env: Env): Promise<void> {
+  for (const sql of [
+    "ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN color TEXT NOT NULL DEFAULT ''",
+  ]) {
+    try {
+      await env.DB.prepare(sql).run();
+    } catch {
+      // Colonne déjà présente : rien à faire.
+    }
+  }
+}
