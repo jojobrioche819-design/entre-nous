@@ -510,7 +510,7 @@ const roomDataRef = useRef<RoomData | null>(null);
     const context = ensureAudio();
     if (context) {
       startAmbience();
-      if (ambienceGainRef.current) ambienceGainRef.current.gain.setTargetAtTime(next / 100 * 0.4, context.currentTime, 0.12);
+      if (ambienceGainRef.current) ambienceGainRef.current.gain.setTargetAtTime(next / 100 * 0.7, context.currentTime, 0.12);
     }
   }
 
