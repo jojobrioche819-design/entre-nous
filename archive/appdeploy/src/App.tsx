@@ -44,8 +44,8 @@ type Post = {
   createdAt: number;
 };
 
-// Photos stockées dans le navigateur (IndexedDB) : pas de serveur photo configuré.
-// Chaque photo est rattachée à sa publication par son identifiant.
+// Photos partagées : stockées dans la base D1 du salon (base64, JPEG ≤ 900 px).
+// Les anciennes photos « PHOTO:local » restent lues dans IndexedDB en repli.
 const LOCAL_PHOTO_DB = 'entre-nous-photos';
 function openPhotoDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -55,15 +55,7 @@ function openPhotoDb(): Promise<IDBDatabase> {
     request.onerror = () => reject(request.error);
   });
 }
-async function saveLocalPhoto(postId: string, dataUrl: string): Promise<void> {
-  const db = await openPhotoDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction('photos', 'readwrite');
-    tx.objectStore('photos').put(dataUrl, postId);
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = () => { db.close(); reject(tx.error); };
-  });
-}
+// (saveLocalPhoto retiré : les nouvelles photos sont partagées via D1.)
 async function loadLocalPhoto(postId: string): Promise<string | null> {
   const db = await openPhotoDb();
   return new Promise((resolve) => {
@@ -1989,7 +1981,7 @@ const loadMorePosts = useCallback(async () => {
             {showMuseum && unlockedFeatures.includes('museum') && <div className="museum-panel">
               <div className="museum-heading"><div><span>LES TRACES DE VOTRE PASSAGE</span><h3>Le musée des souvenirs</h3><p>Les moments que vous choisissez de garder, ensemble.</p></div><strong>{museum.length.toString().padStart(2, '0')}</strong></div>
               <div className="museum-note-form"><textarea value={museumNote} onChange={event => setMuseumNote(event.target.value)} maxLength={500} placeholder="Une phrase à relire dans quelques mois…" aria-label="Écrire une note souvenir"/><button type="button" disabled={museumBusy || museumNote.trim().length < 3} onClick={() => void saveMuseumNote()}>{museumBusy ? '…' : 'GLISSER DANS LE MUSÉE ✦'}</button></div>
-              {museum.length === 0 ? <div className="museum-empty">Le musée est encore vide. Gardez un moment du carnet ou écrivez votre première note.</div> : <div className="museum-grid">{museum.map(memory => <article className={'museum-memory museum-' + memory.kind} key={memory.id}><div className="museum-memory-top"><span>{memory.kind === 'note' ? '✎ NOTE DU CERCLE' : categories.find(item => item.id === memory.kind)?.label.toUpperCase() || 'MOMENT'}</span>{memory.userId === user?.userId && <button type="button" onClick={() => void removeMuseumMemory(memory.id)} aria-label="Retirer ce souvenir">×</button>}</div><h4>{memory.title}</h4>{memory.sourcePostId && photoUrls[memory.sourcePostId] ? <img src={photoUrls[memory.sourcePostId]} alt="Photo conservée dans le musée"/> : <p>{memory.kind === 'photo' && memory.text.startsWith('PHOTO:') ? 'Photo visible uniquement sur l’appareil de son auteur.' : memory.text}</p>}<small>Gardé par {memory.name} · {new Date(memory.createdAt).toLocaleDateString('fr-FR')}</small></article>)}</div>}’            </div>}
+              {museum.length === 0 ? <div className="museum-empty">Le musée est encore vide. Gardez un moment du carnet ou écrivez votre première note.</div> : <div className="museum-grid">{museum.map(memory => <article className={'museum-memory museum-' + memory.kind} key={memory.id}><div className="museum-memory-top"><span>{memory.kind === 'note' ? '✎ NOTE DU CERCLE' : categories.find(item => item.id === memory.kind)?.label.toUpperCase() || 'MOMENT'}</span>{memory.userId === user?.userId && <button type="button" onClick={() => void removeMuseumMemory(memory.id)} aria-label="Retirer ce souvenir">×</button>}</div><h4>{memory.title}</h4>{memory.sourcePostId && photoUrls[memory.sourcePostId] ? <img src={photoUrls[memory.sourcePostId]} alt="Photo conservée dans le musée"/> : <p>{memory.kind === 'photo' && memory.text.startsWith('PHOTO:') ? 'Photo partagée avec les membres du salon.' : memory.text}</p>}<small>Gardé par {memory.name} · {new Date(memory.createdAt).toLocaleDateString('fr-FR')}</small></article>)}</div>}’            </div>}
             {showRecap && <div className="recap-panel">
               <div className="eyebrow">VOTRE PETIT BILAN</div>
               <h3>{roomData.room.title}</h3>
