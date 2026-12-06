@@ -222,7 +222,7 @@ describe("parcours principaux de l'API", () => {
 });
 
 test("photo publiée par un membre, récupérable par un autre membre", async () => {
-  const auteur = await register("Karl");
+  const auteur = await register("Karl", { "CF-Connecting-IP": "203.0.113.4" });
   const creation = await api("POST", "/api/rooms", { token: auteur.token, body: { title: "Salon des photos" } });
   assert.equal(creation.status, 201, `création du salon : ${JSON.stringify(creation.data)}`);
   const roomId = creation.data.room.id;
