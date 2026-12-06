@@ -241,3 +241,128 @@ test("photo publiée par un membre, récupérable par un autre membre", async ()
   assert.equal(lecture.status, 200, `lecture de la photo par un autre membre : ${JSON.stringify(lecture.data)}`);
   assert.equal(lecture.data.url, photo);
 });
+
+describe("vérification d'e-mail et mot de passe oublié", () => {
+  // Sans clé Resend configurée, l'envoi est simulé en mémoire : les e-mails
+  // partent dans la boîte d'envoi de lib/mail.ts, sans appel réseau.
+  async function outbox() {
+    const mail = await import("../../../cloudflare/lib/mail.ts");
+    return mail.testOutbox;
+  }
+
+  function extractToken(html: string, param: string): string {
+    const match = html.match(new RegExp(`[?&]${param}=([A-Za-z0-9]+)`));
+    assert.ok(match, `lien ${param} attendu dans l'e-mail`);
+    return match[1] as string;
+  }
+
+  async function apiWithEnv(method: string, path: string, customEnv: unknown, options: { body?: unknown; token?: string; headers?: Record<string, string> } = {}): Promise<{ status: number; data: Record<string, any> }> {
+    const init: RequestInit = {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+        ...(options.headers ?? {}),
+      },
+    };
+    if (options.body !== undefined) init.body = JSON.stringify(options.body);
+    const request = new Request("https://test.local" + path, init);
+    const response = await onRequest({ request, env: customEnv } as never);
+    const text = await response.text();
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+    return { status: response.status, data: data as Record<string, any> };
+  }
+
+  test("demande de vérification puis vérification par jeton", async () => {
+    const { token, email } = await register("Véra", { "CF-Connecting-IP": "203.0.113.21" });
+    const before = await api("GET", "/api/profile", { token });
+    assert.equal(before.data.user.email_verified, false);
+    const sent = await api("POST", "/api/auth/request-verification", { token });
+    assert.equal(sent.status, 200, `demande de vérification : ${JSON.stringify(sent.data)}`);
+    assert.equal(sent.data.ok, true);
+    const box = await outbox();
+    const mail = [...box].reverse().find((message) => message.to === email);
+    assert.ok(mail, "l'e-mail de vérification doit être envoyé");
+    const verifyToken = extractToken(mail.html, "verify");
+    const verified = await api("GET", `/api/auth/verify?token=${verifyToken}`);
+    assert.equal(verified.status, 200, `vérification : ${JSON.stringify(verified.data)}`);
+    assert.equal(verified.data.ok, true);
+    const after = await api("GET", "/api/profile", { token });
+    assert.equal(after.data.user.email_verified, true);
+    const reuse = await api("GET", `/api/auth/verify?token=${verifyToken}`);
+    assert.equal(reuse.status, 400);
+    assert.equal(reuse.data.error, "invalid_or_expired_token");
+    const again = await api("POST", "/api/auth/request-verification", { token });
+    assert.equal(again.status, 200);
+    assert.equal(again.data.already_verified, true);
+  });
+
+  test("mot de passe oublié : demande, réinitialisation, nouvelle connexion", async () => {
+    const { email } = await register("René", { "CF-Connecting-IP": "203.0.113.22" });
+    const forgot = await api("POST", "/api/auth/forgot-password", { body: { email } });
+    assert.equal(forgot.status, 200, `demande de réinitialisation : ${JSON.stringify(forgot.data)}`);
+    const box = await outbox();
+    const mail = [...box].reverse().find((message) => message.to === email);
+    assert.ok(mail, "l'e-mail de réinitialisation doit être envoyé");
+    const resetToken = extractToken(mail.html, "reset");
+    const newPassword = "nouveau-mot-de-passe-123";
+    const reset = await api("POST", "/api/auth/reset-password", { body: { token: resetToken, newPassword } });
+    assert.equal(reset.status, 200, `réinitialisation : ${JSON.stringify(reset.data)}`);
+    const login = await api("POST", "/api/auth/login", { body: { email, password: newPassword } });
+    assert.equal(login.status, 200, `connexion avec le nouveau mot de passe : ${JSON.stringify(login.data)}`);
+    const oldLogin = await api("POST", "/api/auth/login", { body: { email, password: PASSWORD } });
+    assert.equal(oldLogin.status, 401);
+    const reuse = await api("POST", "/api/auth/reset-password", { body: { token: resetToken, newPassword: "encore-un-autre-mot-de-passe" } });
+    assert.equal(reuse.status, 400);
+    assert.equal(reuse.data.error, "invalid_or_expired_token");
+  });
+
+  test("mot de passe oublié pour une adresse inconnue ne révèle rien", async () => {
+    const box = await outbox();
+    const before = box.length;
+    const response = await api("POST", "/api/auth/forgot-password", { body: { email: "inconnu@exemple.test" } });
+    assert.equal(response.status, 200);
+    assert.equal(response.data.ok, true);
+    assert.equal(box.length, before, "aucun e-mail ne doit être envoyé pour une adresse inconnue");
+  });
+
+  test("jeton de réinitialisation expiré refusé", async () => {
+    const { email } = await register("Emma", { "CF-Connecting-IP": "203.0.113.23" });
+    await api("POST", "/api/auth/forgot-password", { body: { email } });
+    const box = await outbox();
+    const mail = [...box].reverse().find((message) => message.to === email);
+    assert.ok(mail, "l'e-mail de réinitialisation doit être envoyé");
+    const resetToken = extractToken(mail.html, "reset");
+    const { digest } = await import("../../../cloudflare/lib/crypto.ts");
+    await env.DB.prepare("UPDATE email_tokens SET expires_at = ? WHERE token_hash = ?").bind(0, await digest(resetToken)).run();
+    const reset = await api("POST", "/api/auth/reset-password", { body: { token: resetToken, newPassword: "nouveau-mot-de-passe-123" } });
+    assert.equal(reset.status, 400);
+    assert.equal(reset.data.error, "invalid_or_expired_token");
+  });
+
+  test("Resend refuse l'envoi : erreur explicite, pas de faux succès", async () => {
+    const failingEnv = { DB: createTestDb(), RESEND_API_KEY: "cle-test" };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => ({
+      ok: false,
+      status: 403,
+      json: async () => ({ message: "You can only send testing emails to your own email address" }),
+    })) as unknown as typeof fetch;
+    try {
+      const email = uniqueEmail("resend");
+      const registered = await apiWithEnv("POST", "/api/auth/register", failingEnv, { body: { email, name: "Resend", password: PASSWORD } });
+      assert.equal(registered.status, 201, `inscription : ${JSON.stringify(registered.data)}`);
+      const forgot = await apiWithEnv("POST", "/api/auth/forgot-password", failingEnv, { body: { email } });
+      assert.equal(forgot.status, 502, `refus Resend : ${JSON.stringify(forgot.data)}`);
+      assert.equal(forgot.data.error, "email_not_deliverable");
+      assert.ok(String(forgot.data.message).includes("domaine vérifié"));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
