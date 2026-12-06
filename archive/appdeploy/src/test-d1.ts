@@ -7,7 +7,7 @@
  * D1Database (`prepare` / `bind` / `first` / `all` / `run` / `batch`).
  *
  * La simulation comprend le sous-ensemble SQL réellement utilisé par le
- * handler : CREATE TABLE (sans effet), INSERT (avec ON CONFLICT DO UPDATE et OR IGNORE
+ * handler : CREATE TABLE, ALTER TABLE (sans effet), INSERT (avec ON CONFLICT DO UPDATE et OR IGNORE
  * et contrôle des colonnes UNIQUE), SELECT (projection avec alias, JOIN
  * simple INNER ou LEFT sur une égalité, WHERE avec `=` / `<` / `>` /
  * `<=` / `>=`, littéraux, `json_extract()` et groupes OR, ORDER BY,
@@ -302,6 +302,7 @@ export function createTestDb(): D1DatabaseLike {
   function execute(sql: string, params: unknown[]): { rows: Row[]; success: boolean } {
     const query = normalize(sql);
     if (query.startsWith("CREATE TABLE")) return { rows: [], success: true };
+    if (query.startsWith("ALTER TABLE")) return { rows: [], success: true };
 
     const insert = query.match(/^INSERT (?:OR IGNORE )?INTO (\w+) \(([^)]+)\) VALUES \(([^)]+)\)(?: ON CONFLICT\(([^)]+)\) DO UPDATE SET (.+))?$/);
     if (insert) {
