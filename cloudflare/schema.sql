@@ -79,3 +79,19 @@ CREATE TABLE IF NOT EXISTS email_tokens (
 );
 CREATE INDEX IF NOT EXISTS email_tokens_email_idx ON email_tokens(email, purpose);
 CREATE INDEX IF NOT EXISTS email_tokens_expiry_idx ON email_tokens(expires_at);
+
+-- Questions personnalisées du paquet « Notre groupe » (lot G) : modèles écrits
+-- par les membres du salon. Le texte est un modèle : les emplacements {prénom}
+-- sont remplis à l'exécution côté client avec les pseudos des membres du salon
+-- (voir archive/appdeploy/src/custom-questions.ts) — aucun prénom en dur.
+-- La base live, créée avant cette table, est migrée par
+-- ensureCustomQuestionsMigration() (cloudflare/lib/db.ts).
+CREATE TABLE IF NOT EXISTS room_custom_questions (
+  id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS room_custom_questions_room_idx ON room_custom_questions(room_id, created_at);
