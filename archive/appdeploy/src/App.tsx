@@ -172,15 +172,79 @@ const deepDecks: Record<string, string[]> = {
  vote:['Qui donne l’impression d’aller bien même quand ça ne va pas ?','Avec qui pourrais-tu parler jusqu’au lever du soleil ?','Qui semble avoir une histoire que tu aimerais connaître ?','Qui sait écouter sans essayer de réparer ?','Qui est difficile à cerner, dans le bon sens ?','Qui t’a inspiré·e sans le savoir ?'],
  photo:['Photographie un objet gardé uniquement pour sa valeur sentimentale.','Montre une image d’un chapitre de vie que tu as refermé.','Photographie un détail qui te fait te sentir en sécurité.','Faites un portrait de groupe qui représente votre amitié sans poser normalement.','Photographie quelque chose que tu aimerais retrouver dans cinq ans.']
 };
-// Spicy, pour adultes uniquement : désir, cœur, sensibilité, vulnérabilité,
-// complicité — intime et audacieux, jamais pornographique explicite.
+// Spicy, pour adultes uniquement : désir, fantasmes, corps, expériences,
+// audaces, lieux, jeux — direct et joueur, jamais pornographique explicite.
 // Chacun peut passer une carte à tout moment (bouton « Passer cette carte ») ;
 // les cartes les plus sensibles le rappellent dans leur texte.
 const spicyDecks: Record<string, string[]> = {
- question:['Quel détail physique ou quelle attitude te fait craquer immédiatement ?','Quel fantasme romantique précis, même irréaliste, te trotte dans la tête ?','Qu’est-ce qui te fait sentir désiré·e, au-delà des mots ?','Quel geste tendre, même minuscule, te fait fondre complètement ?','Raconte un moment où tu as eu envie de quelqu’un sans oser le dire. (tu peux passer)','Qu’est-ce que tu n’oses jamais demander, même à quelqu’un de proche ?','Quelle est la chose la plus intime que tu aies déjà confiée à quelqu’un ? (tu peux passer)','Qu’est-ce qui t’attire le plus chez une personne : ce qu’elle montre, ou ce qu’elle cache ?','Quand t’es-tu senti·e le plus vulnérable face à quelqu’un qui te plaisait ?','Qu’est-ce que tu aimerais qu’on ose te dire, un soir, en tête-à-tête ?'],
- dilemma:['Premier baiser spontané ou déclaration préparée ?','Tout avouer à quelqu’un qui te plaît, au risque de tout gâcher, ou garder le secret et le regretter ?','Une nuit à tout se dire sans se toucher, ou une nuit à tout ressentir sans un mot ?','Savoir exactement ce que l’autre désire, ou découvrir ses désirs petit à petit ?','Être désiré·e pour ton corps ou pour ton esprit — si tu ne pouvais choisir qu’un des deux ?','Révéler ton plus grand fantasme à quelqu’un ici, ou accomplir un défi intime choisi par le groupe ? (passer est permis)','Une attirance interdite assumée, ou une attirance sage qui s’éteint ?','Dire « je t’aime » trop tôt, ou ne jamais le dire assez ?'],
- vote:['Qui a le plus de secrets romantiques ?','Qui serait le plus à l’aise pour parler de désir sans détour ?','Qui cache le mieux une attirance ?','Avec qui une conversation en tête-à-tête deviendrait vite dangereuse ?','Qui oserait le premier avouer un crush dans ce groupe ?','Qui a le regard le plus troublant quand il ou elle veut séduire ?'],
- photo:['Photographie l’endroit où tu aimerais qu’on te murmure quelque chose à l’oreille.','Selfie : ton regard quand quelqu’un te plaît vraiment.','Photographie un détail de ta tenue, ou de toi, qui te fait te sentir désirable.','Recrée en photo une scène de tension romantique, avec un·e volontaire.']
+  question: [
+    'Si tu devais choisir un seul scénario à vivre une fois, sans conséquence : lequel ? (tu peux passer)',
+    'C’est quoi, pour toi, le moment exact où le désir bascule : un regard, une voix, une odeur, un geste ?',
+    'Quel est l’endroit le plus inattendu où tu as déjà eu envie de quelqu’un ? (tu peux passer)',
+    'Tu préfères qu’on te désire pour ton corps, ta voix, ton assurance ou ton côté interdit ?',
+    'Raconte la fois où tu as failli craquer — et ce qui t’a retenu·e. (tu peux passer)',
+    'Une chambre d’hôtel, une plage la nuit, une voiture garée, un ascenseur : quel décor te fait le plus fantasmer ? (tu peux passer)',
+    'Qu’est-ce qui t’excite le plus : être désiré·e, désirer, ou jouer avec les deux ?',
+    'Décris la tension parfaite : combien de temps, où, et ce qui la fait monter d’un cran.',
+    'Quel vêtement — ou quelle absence de vêtement — te met le plus en confiance quand tu veux séduire ?',
+    'Tu as déjà rêvé de quelqu’un ici, ou d’un·e ami·e, d’une façon qui t’a surpris·e ? (tu peux passer)',
+    'Quel est le compliment le plus osé qu’on t’ait fait — et qu’est-ce qu’il t’a fait ressentir ?',
+    'C’est quoi ton signal secret, celui qui dit « j’ai envie de toi » sans un mot ?',
+    'Quelle est la chose la plus audacieuse que tu aies faite pour quelqu’un qui te plaisait ? (tu peux passer)',
+    'Un baiser volé, une main qui s’attarde, un regard qui ne lâche pas : qu’est-ce qui te fait perdre la tête ?',
+    'Quel est ton décor idéal pour une première nuit avec quelqu’un — et pourquoi celui-là ? (tu peux passer)',
+    'Tu fantasmes plutôt sur la lenteur, la surprise, l’interdit ou le jeu de pouvoir ? (tu peux passer)',
+    'Quelle est la dernière fois que tu as senti le désir monter sans prévenir — et dans quel contexte ? (tu peux passer)',
+    'Qu’est-ce que tu aimerais qu’on ose te proposer, un soir, sans détour ? (tu peux passer)',
+    'Quel rôle tu joues quand tu séduis : celui ou celle qui mène, qui provoque, ou qui se laisse prendre au jeu ?',
+    'C’est quoi, pour toi, la différence entre une nuit qu’on oublie et une nuit qu’on n’oublie jamais ?',
+  ], // 20
+  dilemma: [
+    'Une nuit torride et sans lendemain, ou une tension qui monte pendant des semaines avant d’exploser ?',
+    'Tout avouer de tes envies dès le premier soir, ou n’en lâcher qu’un bout à la fois ?',
+    'Être celui ou celle qui mène, ou celui ou celle qui se laisse mener — et pourquoi ?',
+    'Un fantasme réalisé une fois, ou le même fantasme gardé intact pour toujours ?',
+    'Séduire en public sous les regards, ou en secret, loin de tout le monde ?',
+    'Un message explicite à minuit, ou un regard brûlant en pleine journée ?',
+    'Le désir qui explose tout de suite, ou celui qu’on fait durer jusqu’à ne plus tenir ?',
+    'Avouer ton fantasme le plus osé au groupe, ou l’écrire anonymement pour qu’on le lise à voix haute ? (passer est permis)',
+    'Une première fois lente et douce, ou une première fois intense et sans retenue ?',
+    'L’interdit qui excite, ou la complicité qui rassure — tu choisis quoi quand tu dois choisir ?',
+    'Un baiser qui dure des heures, ou des baisers volés partout, tout le temps ?',
+    'Être désiré·e par quelqu’un qui te connaît par cœur, ou par un·e inconnu·e qui ne sait rien de toi ?',
+    'Tout tenter en une nuit, ou garder une carte en réserve pour la prochaine fois ?',
+    'Un jeu de rôle assumé, ou rester soi-même jusqu’au bout ?',
+    'La passion qui brûle vite, ou le feu qui couve longtemps ?',
+    'Prendre les devants dès le premier regard, ou attendre que l’autre fasse le premier pas ?',
+    'Un endroit risqué où on pourrait vous surprendre, ou un endroit sûr où personne ne vous dérangera ? (tu peux passer)',
+  ], // 17
+  vote: [
+    'Qui a le plus de fantasmes inavoués ?',
+    'Qui assume le mieux ses envies, sans détour ni excuse ?',
+    'Qui a le plus de magnétisme quand il ou elle entre dans une pièce ?',
+    'Qui oserait le premier proposer quelque chose d’audacieux ?',
+    'Qui est le plus doué pour faire monter la tension sans toucher personne ?',
+    'Qui est le plus difficile à lire quand il ou elle a envie de quelqu’un ?',
+    'Qui serait le plus irrésistible en tête-à-tête, porte fermée ?',
+    'Qui a le plus de cran quand il s’agit de séduire ?',
+    'Qui ferait le meilleur partenaire de jeu — au sens le plus coquin du terme ?',
+    'Qui est le plus susceptible de craquer en premier si la soirée chauffe ?',
+    'Qui a le sourire le plus provocant du groupe ?',
+    'Qui serait le plus à l’aise avec un défi vraiment osé ?',
+    'Qui a le plus de chances de se faire désirer sans même essayer ?',
+  ], // 13
+  photo: [
+    'Photographie l’endroit le plus osé où tu aimerais qu’on t’embrasse. (tu peux passer)',
+    'Selfie : ton expression quand quelqu’un te fait une proposition que tu n’attendais pas.',
+    'Photographie l’accessoire ou le détail qui te donne le plus confiance quand tu veux séduire.',
+    'Mets en scène en photo un premier pas audacieux, avec un·e volontaire. (tu peux passer)',
+    'Photographie l’endroit exact où tu aimerais passer une nuit qu’on n’oublie pas. (tu peux passer)',
+    'Selfie : ton expression juste après avoir entendu quelque chose d’interdit à ton oreille.',
+    'Photographie un objet qui évoque ton fantasme le plus joueur — sans rien montrer d’explicite.',
+    'Fais une photo qui donne chaud rien qu’en la regardant — sans montrer de visage ni de corps nu.',
+    'Photographie deux verres, deux chaises, deux traces : la preuve qu’il vient de se passer quelque chose entre deux personnes.',
+    'Photographie le décor de ton rendez-vous idéal quand la soirée se prolonge. (tu peux passer)',
+  ], // 10
 };
 const specialCards = [
   { label: 'TOUR DE TABLE', kind: 'question', text: 'Chacun raconte une petite victoire récente. Le groupe choisit ensuite la plus inattendue.' },
@@ -303,6 +367,10 @@ const [loadingMorePosts, setLoadingMorePosts] = useState(false);
   const [feedSearch, setFeedSearch] = useState('');
   const [feedOrder, setFeedOrder] = useState('newest');
   const [secretReveal, setSecretReveal] = useState(false);
+  const [bonusAnswer, setBonusAnswer] = useState('');
+  const [bonusBusy, setBonusBusy] = useState(false);
+  const [bonusSent, setBonusSent] = useState(false);
+  const BONUS_QUESTION = 'Quel moment de cette soirée aimerais-tu que chacun garde en mémoire dans un an ?';
   const [specialCard, setSpecialCard] = useState<(typeof specialCards)[number] | null>(null);
   const [specialCardIndex, setSpecialCardIndex] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('en-sound') !== 'off');
@@ -1445,6 +1513,35 @@ const loadMorePosts = useCallback(async () => {
     }
   }
 
+  // Carte bonus (secret collectif) : même flux de réponse que les autres
+  // cartes — la réponse devient une publication « question » dans le carnet.
+  async function submitBonusAnswer(event: React.FormEvent) {
+    event.preventDefault();
+    if (!roomData || !bonusAnswer.trim() || bonusBusy) return;
+    setBonusBusy(true);
+    try {
+      await api.post(
+        '/api/rooms/' + encodeURIComponent(roomData.room.id) + '/posts',
+        { kind: 'question', prompt: BONUS_QUESTION, answer: bonusAnswer.trim() }
+      );
+      setBonusAnswer('');
+      setBonusSent(true);
+      setNotice('✦ Réponse au secret collectif partagée dans le carnet.');
+      await loadRoom(roomData.room.id);
+      if (soundEnabled) playSound('success');
+    } catch {
+      setNotice('Ta réponse au secret collectif n’a pas pu être enregistrée.');
+    } finally {
+      setBonusBusy(false);
+    }
+  }
+
+  function passBonusCard() {
+    setSecretReveal(false);
+    setNotice('✦ Carte bonus passée — elle reste disponible quand tu veux.');
+    if (soundEnabled) playSound('tap');
+  }
+
   // Paquet « Notre groupe » (lot G) : ajouter une question modèle au salon.
   // Le texte peut contenir {prénom} : au tirage, l'emplacement est rempli avec
   // le pseudo d'un membre du salon (voir custom-questions.ts).
@@ -1791,20 +1888,20 @@ const loadMorePosts = useCallback(async () => {
                 {answeredCount >= 3 && <g className="island-grown-garden"><path d="M205 194q-10-18 0-28q10 10 0 28m0-8q-14-12-20-4q8 13 20 4M520 205q-10-18 0-28q10 10 0 28m0-8q-14-12-20-4q8 13 20 4" fill="#b8d59a" stroke="#dce9b6" strokeWidth="2"/><circle cx="205" cy="166" r="5" fill="#f4d59b"/><circle cx="520" cy="177" r="5" fill="#f4d59b"/></g>}
                 {answeredCount >= 8 && <g className="island-grown-arch"><path d="M260 151v-17q0-28 28-28t28 28v17" fill="none" stroke="#e9d5a2" strokeWidth="7"/><path d="M260 151h56" stroke="#e9d5a2" strokeWidth="5"/><circle cx="288" cy="104" r="5" fill="#fff0c6"/></g>}{answeredCount >= 12 && <g className="island-grown-tower"><path d="M548 176V112l23-22 23 22v64z" fill="#526276" stroke="#e9d5a2" strokeWidth="4"/><path d="M566 90V72h10v18" fill="#e9d5a2"/><circle cx="571" cy="116" r="5" fill="#fff0c6"/></g>}{answeredCount >= 16 && <g className="island-grown-bridge"><path d="M225 209q48-55 96 0" fill="none" stroke="#e7cf9d" strokeWidth="7"/></g>}{roomData.members.length >= 4 && <g className="island-grown-homes"><path d="M92 178v-21l18-17 18 17v21zM585 202v-20l16-15 16 15v20z" fill="#66516a" stroke="#e9d5a2" strokeWidth="3"/></g>}
               </svg>
-              <div className="interior-map-caption"><span>LE SENTIER DES RENCONTRES</span><i>✦</i><span>{roomData.members.length} voyageurs · {answeredCount} traces · {islandGrowthNames[islandGrowthLevel]}</span></div>
-              <div className="island-growth-meter"><div><span>ÉVOLUTION DU TERRITOIRE</span><strong>ÉTAPE {islandGrowthLevel + 1} / 7</strong></div><i><b style={{width:((islandGrowthLevel + 1) / 7 * 100) + '%'}}/></i><small>{Math.max(0, ((islandGrowthLevel + 1) * 4) - answeredCount)} moment(s) avant la prochaine transformation</small></div>
-              <div className="island-landmark-list" aria-label="Choisir un lieu à explorer">
-                {[
-                  {id:'game-panel',name:'Place des rencontres',kind:'Jeux & cartes',glyph:'✧',tone:'plaza',show:true},
-                  {id:'feature-votes',name:'Observatoire',kind:'Votes secrets',glyph:'◉',tone:'observatory',show:unlockedFeatures.includes('votes')},
-                  {id:'feature-whispers',name:'Grotte des murmures',kind:'Messages anonymes',glyph:'☾',tone:'cave',show:unlockedFeatures.includes('whispers')},
-                  {id:'feature-grimoire',name:'Bibliothèque des liens',kind:'Grimoire',glyph:'⌘',tone:'library',show:unlockedFeatures.includes('bonds')},
-                  {id:'feature-duos',name:'Jardin des rencontres',kind:'Missions & duos',glyph:'♧',tone:'garden',show:unlockedFeatures.includes('duos')},
-                  {id:'feed-section',name:'Place des souvenirs',kind:'Carnet collectif',glyph:'▤',tone:'archive',show:true},
-                  {id:'feature-museum',name:'Musée des traces',kind:'Souvenirs conservés',glyph:'✦',tone:'museum',show:unlockedFeatures.includes('museum')},
-                  {id:'progression-desk',name:'Phare des découvertes',kind:'Progression',glyph:'⌁',tone:'lighthouse',show:true}
-                ].filter(place => place.show).map((place,index) => <button type="button" className={'island-landmark landmark-'+place.tone} key={place.id} style={{'--landmark-index':index} as React.CSSProperties} onClick={() => openIslandPage(place.id === 'game-panel' ? 'play' : place.id === 'feature-votes' || place.id === 'feature-whispers' ? 'secrets' : place.id === 'feature-grimoire' || place.id === 'feature-duos' ? 'links' : place.id === 'feed-section' || place.id === 'feature-museum' ? 'memories' : 'map')}><span className="landmark-glyph">{place.glyph}</span><span className="landmark-copy"><strong>{place.name}</strong><small>{place.kind}</small></span><ArrowUpRight size={15}/></button>)}
-              </div>
+            </div>
+            <div className="interior-map-caption"><span>LE SENTIER DES RENCONTRES</span><i>✦</i><span>{roomData.members.length} voyageurs · {answeredCount} traces · {islandGrowthNames[islandGrowthLevel]}</span></div>
+            <div className="island-growth-meter"><div><span>ÉVOLUTION DU TERRITOIRE</span><strong>ÉTAPE {islandGrowthLevel + 1} / 7</strong></div><i><b style={{width:((islandGrowthLevel + 1) / 7 * 100) + '%'}}/></i><small>{Math.max(0, ((islandGrowthLevel + 1) * 4) - answeredCount)} moment(s) avant la prochaine transformation</small></div>
+            <div className="island-landmark-list" aria-label="Choisir un lieu à explorer">
+              {[
+                {id:'game-panel',name:'Place des rencontres',kind:'Jeux & cartes',glyph:'✧',tone:'plaza',show:true},
+                {id:'feature-votes',name:'Observatoire',kind:'Votes secrets',glyph:'◉',tone:'observatory',show:unlockedFeatures.includes('votes')},
+                {id:'feature-whispers',name:'Grotte des murmures',kind:'Messages anonymes',glyph:'☾',tone:'cave',show:unlockedFeatures.includes('whispers')},
+                {id:'feature-grimoire',name:'Bibliothèque des liens',kind:'Grimoire',glyph:'⌘',tone:'library',show:unlockedFeatures.includes('bonds')},
+                {id:'feature-duos',name:'Jardin des rencontres',kind:'Missions & duos',glyph:'♧',tone:'garden',show:unlockedFeatures.includes('duos')},
+                {id:'feed-section',name:'Place des souvenirs',kind:'Carnet collectif',glyph:'▤',tone:'archive',show:true},
+                {id:'feature-museum',name:'Musée des traces',kind:'Souvenirs conservés',glyph:'✦',tone:'museum',show:unlockedFeatures.includes('museum')},
+                {id:'progression-desk',name:'Phare des découvertes',kind:'Progression',glyph:'⌁',tone:'lighthouse',show:true}
+              ].filter(place => place.show).map((place,index) => <button type="button" className={'island-landmark landmark-'+place.tone} key={place.id} style={{'--landmark-index':index} as React.CSSProperties} onClick={() => openIslandPage(place.id === 'game-panel' ? 'play' : place.id === 'feature-votes' || place.id === 'feature-whispers' ? 'secrets' : place.id === 'feature-grimoire' || place.id === 'feature-duos' ? 'links' : place.id === 'feed-section' || place.id === 'feature-museum' ? 'memories' : 'map')}><span className="landmark-glyph">{place.glyph}</span><span className="landmark-copy"><strong>{place.name}</strong><small>{place.kind}</small></span><ArrowUpRight size={15}/></button>)}
             </div>
           </section>
           <section className="progression-desk" id="progression-desk" aria-label="Progression des découvertes">
@@ -2152,7 +2249,16 @@ const loadMorePosts = useCallback(async () => {
             <h3>Un secret collectif.</h3>
             <p>Vous avez assez partagé pour ouvrir une carte bonus. À vous de décider si vous la jouez.</p>
             <button className="secret-unlock-button" onClick={() => setSecretReveal(value => !value)}>{secretReveal ? 'REFERMER LE SECRET' : 'OUVRIR LA CARTE BONUS ✧'}</button>
-            {secretReveal && <div className="secret-unlock-card"><span>CARTE BONUS · SANS OBLIGATION</span><h4>Quel moment de cette soirée aimerais-tu que chacun garde en mémoire dans un an ?</h4><p>Chacun peut répondre, passer, ou simplement écouter.</p></div>}
+            {secretReveal && <div className="secret-unlock-card"><span>CARTE BONUS · SANS OBLIGATION</span><h4>{BONUS_QUESTION}</h4><p>Chacun peut répondre, passer, ou simplement écouter.</p>
+              {bonusSent && <p className="secret-answer-confirm" role="status">✦ Merci — ta réponse est dans le carnet.</p>}
+              <form className="secret-answer-form" onSubmit={submitBonusAnswer}>
+                <label htmlFor="bonus-answer">TA RÉPONSE AU SECRET COLLECTIF</label>
+                <textarea id="bonus-answer" value={bonusAnswer} onChange={event => setBonusAnswer(event.target.value)} placeholder="Écris ce que tu as envie de partager…" maxLength={1200} rows={3} />
+                <div className="secret-answer-actions">
+                  <button type="submit" className="primary-button" disabled={bonusBusy || !bonusAnswer.trim()}><Send size={17} /> {bonusBusy ? 'ENVOI EN COURS…' : 'Répondre'}</button>
+                  <button type="button" className="secret-pass-button" onClick={passBonusCard} disabled={bonusBusy}><RefreshCw size={15} /> Passer</button>
+                </div>
+              </form></div>}
           </section>}
           <section className="group-progress">
             <div className="progress-head"><span>VOTRE HISTOIRE EN TRAIN DE S’ÉCRIRE</span><strong>{progressValue}%</strong></div>

@@ -1499,6 +1499,20 @@ body { background:#171313!important; background-image:radial-gradient(ellipse at
 .secret-unlock-card span {font-size:9px;font-weight:900;letter-spacing:.12em;color:#9b563b;}
 .secret-unlock-card h4 {font:italic 23px 'Playfair Display',serif;margin:13px 0;}
 .secret-unlock-card p {color:#6b5546;font-size:11px;}
+/* La règle globale .room-screen h4 met tous les h4 en crème : la question
+   de la carte bonus (fond crème) était illisible — couleur sombre explicite. */
+.room-screen .secret-unlock-card h4 {color:#2b201b !important;}
+.secret-answer-form {margin-top:14px;display:grid;gap:10px;}
+.secret-answer-form label {font-size:9px;font-weight:900;letter-spacing:.12em;color:#8a5a33;}
+/* La règle globale .room-screen textarea (ligne ~3018) impose un champ sombre
+   à toutes les zones de texte du salon, et sa liste de sélecteurs porte une
+   spécificité (0,3,1) égale à la nôtre — le !important tranche, comme pour le h4. */
+.room-screen .secret-unlock-card .secret-answer-form textarea {width:100%;min-height:74px;padding:11px 12px;border:1px solid #b08a5e;border-radius:8px;background:#fff8ec !important;color:#2b201b !important;font:15px/1.5 'DM Sans',sans-serif;resize:vertical;}
+.room-screen .secret-unlock-card .secret-answer-form textarea::placeholder {color:#9a7a5c !important;}
+.secret-answer-actions {display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+.secret-answer-actions .primary-button {display:inline-flex;align-items:center;gap:8px;padding:12px 16px;}
+.secret-pass-button {display:inline-flex;align-items:center;gap:7px;padding:12px 14px;border:1px solid #b08a5e;border-radius:4px 12px 5px 11px;background:transparent;color:#5c4632;font-size:10px;font-weight:900;letter-spacing:.1em;cursor:pointer;}
+.secret-unlock-card p.secret-answer-confirm {margin-top:2px;padding:9px 11px;border-radius:8px;background:#3c5a3f;color:#eaf6df;font-size:11px;font-weight:700;}
 .intensity-selector {display:flex;gap:7px;flex-wrap:wrap;margin:10px 0 17px;}
 .intensity-selector button {padding:10px 12px;border:1px dashed #8f715a;border-radius:999px;background:#291c18;color:#ead3bf;font-size:10px;font-weight:800;}
 .intensity-selector button.intensity-active {background:#e5bd73;color:#30271f;border-style:solid;border-color:#e5bd73;box-shadow:0 3px 0 #8d6549;}
@@ -3065,7 +3079,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .island-exploration-heading>span{font-size:9px;font-weight:900;letter-spacing:.19em;color:#d7c28f}.island-exploration-heading small{font-size:10px;color:#c4d3c4;text-align:right}
 .island-interior-map{position:relative;overflow:hidden;border:1px solid #9bb99a55;border-radius:45% 45% 22px 22px/12% 12% 22px 22px;background:#173a4c}
 .interior-landscape{display:block;width:100%;height:auto;min-height:145px}
-.interior-map-caption{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;align-items:center;gap:12px;padding:8px;background:linear-gradient(transparent,#102a36dd);color:#f1e7cf;font-size:8px;font-weight:900;letter-spacing:.12em;text-align:center}
+.interior-map-caption{position:static;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 12px;margin-top:10px;padding:10px 12px;border:1px solid #9bb99a55;border-radius:12px;background:linear-gradient(180deg,#1d4256,#142c45);color:#f1e7cf;font-size:9px;font-weight:900;letter-spacing:.12em;text-align:center}
 .interior-map-caption i{color:#f5d69b;font-style:normal}
 .island-landmark-list{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:13px}
 .island-landmark{display:flex;align-items:center;gap:9px;min-width:0;min-height:66px;padding:10px 9px;border:1px solid #a8bda05c;border-radius:15px 5px 15px 5px;background:linear-gradient(140deg,#36564d,#263d3d);color:#f8efd9;text-align:left;cursor:pointer;transition:transform .22s,border-color .22s,filter .22s}
@@ -3115,41 +3129,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 @media(prefers-reduced-motion:reduce){.atlas-island{animation:none;transition:none}.island-landform{transition:none}}
 
 /* Carte explorable : les lieux sont des bâtiments posés dans le paysage, pas une liste sous le dessin. */
-.room-screen .island-interior-map { position:relative !important; overflow:hidden !important; min-height:390px; }
+/* Carte des lieux en grille : les tuiles ne peuvent plus se chevaucher ni être
+   coupées — le flottement vient d'une animation sur `translate`, qui ne touche
+   pas au `transform` du survol. Les positions absolues en % sont supprimées. */
+.room-screen .island-interior-map { position:relative !important; overflow:hidden !important; }
 .room-screen .interior-landscape { display:block; width:100%; min-height:280px; }
-.room-screen .island-landmark-list {
-  position:absolute !important; inset:10px 2% 56px !important; display:block !important;
-  pointer-events:none; z-index:3;
-}
-.room-screen .island-landmark {
-  --spot-x:50%; --spot-y:50%;
-  position:absolute !important; left:var(--spot-x) !important; top:var(--spot-y) !important;
-  transform:translate(-50%,-50%) !important; width:clamp(105px,19%,158px) !important;
-  min-height:58px !important; padding:7px 8px !important; gap:4px !important;
-  display:flex !important; flex-direction:column !important; justify-content:center !important;
-  pointer-events:auto; text-align:center !important; border-radius:46% 46% 12px 12px/22% 22% 12px 12px !important;
-  box-shadow:0 9px 18px #061624aa, inset 0 1px #fff5d555 !important;
-  animation:landmark-awaken .55s both; animation-delay:calc(var(--landmark-index,0) * 55ms);
-}
-.room-screen .island-landmark:nth-child(1) { --spot-x:48%; --spot-y:58%; }
-.room-screen .island-landmark:nth-child(2) { --spot-x:76%; --spot-y:27%; }
-.room-screen .island-landmark:nth-child(3) { --spot-x:17%; --spot-y:40%; }
-.room-screen .island-landmark:nth-child(4) { --spot-x:63%; --spot-y:40%; }
-.room-screen .island-landmark:nth-child(5) { --spot-x:27%; --spot-y:70%; }
-.room-screen .island-landmark:nth-child(6) { --spot-x:84%; --spot-y:68%; }
-.room-screen .island-landmark:nth-child(7) { --spot-x:48%; --spot-y:23%; }
-.room-screen .island-landmark:nth-child(8) { --spot-x:9%; --spot-y:75%; }
-.room-screen .landmark-glyph { font-size:21px !important; line-height:1 !important; color:#ffe5ae !important; text-shadow:0 0 12px currentColor; }
+.room-screen .island-landmark-list { position:static !important; display:grid !important; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-top:14px; pointer-events:auto; }
+.room-screen .island-landmark { position:static !important; width:auto !important; min-height:66px !important; padding:10px 9px !important; display:flex !important; flex-direction:row !important; align-items:center !important; gap:9px !important; text-align:left !important; border-radius:15px 5px 15px 5px !important; box-shadow:0 9px 18px #061624aa, inset 0 1px #fff5d555 !important; animation:landmark-bob 5.2s ease-in-out infinite alternate; animation-delay:calc(var(--landmark-index,0) * 450ms); }
+.room-screen .landmark-glyph { font-size:19px !important; line-height:1 !important; color:#ffe5ae !important; text-shadow:0 0 12px currentColor; }
 .room-screen .landmark-copy { display:flex; flex-direction:column; min-width:0; gap:3px; }
-.room-screen .landmark-copy strong { font:700 11px/1.15 'Playfair Display',serif !important; overflow-wrap:anywhere; }
-.room-screen .landmark-copy small { font:700 8px/1.2 'DM Sans',sans-serif !important; letter-spacing:.03em; }
-.room-screen .island-landmark>svg { display:none; }
+.room-screen .landmark-copy strong { font:700 12px/1.2 'Playfair Display',serif !important; overflow-wrap:anywhere; }
+.room-screen .landmark-copy small { font:700 9px/1.2 'DM Sans',sans-serif !important; letter-spacing:.03em; }
 .room-screen .island-landmark:hover,.room-screen .island-landmark:focus-visible { z-index:5; filter:brightness(1.2) drop-shadow(0 0 12px #f6d9a8aa) !important; }
-.room-screen .interior-map-caption { position:relative; z-index:4; }
+.room-screen .interior-map-caption { position:static; }
 .room-screen .island-exploration-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px; margin-bottom:13px; }
 .room-screen .island-exploration-heading span { color:#f1d49d; font:700 12px/1.4 'DM Sans',sans-serif; letter-spacing:.19em; }
 .room-screen .island-exploration-heading small { color:#d8e4d8; }
-@keyframes landmark-awaken { from {opacity:0;filter:blur(4px); transform:translate(-50%,-42%) scale(.82)} to {opacity:1;filter:blur(0);transform:translate(-50%,-50%) scale(1)} }
+@keyframes landmark-bob { from { translate:0 0; } to { translate:0 -4px; } }
 
 /* Chaque espace possède une silhouette et une lumière qui lui appartiennent. */
 .room-screen .island-place {
@@ -3179,26 +3175,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .room-screen .island-place button { min-height:42px; }
 .room-screen .island-place input,.room-screen .island-place textarea,.room-screen .island-place select { max-width:100%; min-width:0; }
 @media(max-width:620px) {
-  .room-screen .island-interior-map { min-height:350px; }
   .room-screen .interior-landscape { min-height:245px; }
-  .room-screen .island-landmark-list { inset:4px 1% 58px !important; }
-  .room-screen .island-landmark { width:clamp(88px,28%,118px) !important; min-height:52px !important; padding:6px 5px !important; }
+  .room-screen .island-landmark-list { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .room-screen .island-landmark { min-height:62px !important; padding:8px 7px !important; }
   .room-screen .landmark-glyph { font-size:18px !important; }
-  .room-screen .landmark-copy strong { font-size:9px !important; }
-  .room-screen .landmark-copy small { font-size:7px !important; }
-  .room-screen .island-landmark:nth-child(1) { --spot-x:50%; --spot-y:55%; }
-  .room-screen .island-landmark:nth-child(2) { --spot-x:78%; --spot-y:24%; }
-  .room-screen .island-landmark:nth-child(3) { --spot-x:17%; --spot-y:39%; }
-  .room-screen .island-landmark:nth-child(4) { --spot-x:64%; --spot-y:38%; }
-  .room-screen .island-landmark:nth-child(5) { --spot-x:27%; --spot-y:72%; }
-  .room-screen .island-landmark:nth-child(6) { --spot-x:83%; --spot-y:70%; }
-  .room-screen .island-landmark:nth-child(7) { --spot-x:48%; --spot-y:18%; }
-  .room-screen .island-landmark:nth-child(8) { --spot-x:10%; --spot-y:76%; }
+  .room-screen .landmark-copy strong { font-size:11px !important; }
+  .room-screen .landmark-copy small { font-size:8px !important; }
 }
 @media(max-width:380px) {
-  .room-screen .island-interior-map { min-height:325px; }
-  .room-screen .island-landmark { width:clamp(82px,29%,105px) !important; }
-  .room-screen .landmark-copy strong { font-size:8px !important; }
+  .room-screen .island-landmark-list { gap:7px; }
+  .room-screen .landmark-copy strong { font-size:10px !important; }
 }
 @media(prefers-reduced-motion:reduce) {
   .room-screen .island-landmark { animation:none !important; }

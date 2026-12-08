@@ -10,6 +10,11 @@
  * Règles de tirage :
  * - 1 emplacement → 1 membre ; 2 emplacements ou plus → 2 membres distincts
  *   (les emplacements suivants réutilisent ces deux membres en alternance).
+ * - Tirage sans remise : chaque emplacement vise un membre différent.
+ *   La personne qui tire la carte est exclue des candidats quand c'est
+ *   possible — mais à 2 membres avec 2 emplacements, l'exclure ne laisserait
+ *   qu'un seul candidat qui sortirait deux fois : on tire alors sur tout le
+ *   salon, pour que les deux emplacements visent deux membres différents.
  * - Le tirage est équilibré : l'ordre des membres est mélangé avec une graine
  *   dérivée du salon, de la question et de sa position dans le paquet — on ne
  *   retombe donc pas toujours sur le premier membre ni sur le propriétaire.
@@ -74,8 +79,11 @@ export function pickMembers<T>(members: T[], count: number, seedKey: string): T[
 // - Aucun emplacement : la question est renvoyée telle quelle.
 // - Moins de 2 membres dans le salon : tous les emplacements deviennent
 //   « quelqu'un du groupe ».
-// - Sinon : 1 membre tiré par emplacement, 2 membres distincts maximum,
-//   en alternance quand il y a plus de 2 emplacements.
+// - Sinon : tirage sans remise — 1 membre différent par emplacement
+//   (2 membres distincts maximum, en alternance quand il y a plus de
+//   2 emplacements). La personne qui tire est exclue quand c'est possible ;
+//   à 2 membres avec 2 emplacements, on tire sur tout le salon pour que
+//   chaque emplacement vise un membre différent.
 export function resolveCustomPrompt(
   text: string,
   members: CustomQuestionMember[],
@@ -88,8 +96,9 @@ export function resolveCustomPrompt(
   const candidates = currentUserId
     ? members.filter((member) => member.userId !== currentUserId)
     : members;
-  const pool = candidates.length > 0 ? candidates : members;
-  const picked = pickMembers(pool, Math.min(placeholderCount, 2), seedKey);
+  const needed = Math.min(placeholderCount, 2);
+  const pool = candidates.length >= needed ? candidates : members;
+  const picked = pickMembers(pool, needed, seedKey);
   let occurrence = 0;
   return text.replace(PLACEHOLDER_PATTERN, () => picked[occurrence++ % picked.length].name);
 }

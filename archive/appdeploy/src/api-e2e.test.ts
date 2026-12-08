@@ -403,9 +403,15 @@ describe("paquet « Notre groupe » (lot G)", () => {
     for (const resolved of [vueParAlice, vueParBob]) {
       assert.ok(!/Jonathan|Kirito|Toki|Sarah|Marc|Julie/.test(resolved), `nom inventé dans « ${resolved} »`);
     }
-    // Deux emplacements → deux membres distincts.
+    // Deux emplacements → deux membres distincts, même à 2 membres : le
+    // tirage se fait sans remise sur tout le salon (la personne qui tire
+    // peut être visée), pour ne jamais viser deux fois la même personne.
     const deux = resolveCustomPrompt("Que diraient {prénom} et {prénom} l’un de l’autre ?", members, `${roomId}:deux`, alice.userId);
-    assert.ok(deux.includes("Bob") && !deux.includes("Alice"), `deux emplacements, un seul autre membre : « ${deux} »`);
+    assert.ok(deux.includes("Alice") && deux.includes("Bob"), `deux emplacements, deux membres distincts attendus : « ${deux} »`);
+    for (let i = 0; i < 20; i += 1) {
+      const tirage = resolveCustomPrompt("Que diraient {prénom} et {prénom} l’un de l’autre ?", members, `${roomId}:deux-${i}`, alice.userId);
+      assert.ok(tirage.includes("Alice") && tirage.includes("Bob"), `sans remise attendu sur 20 graines : « ${tirage} »`);
+    }
     // Salon à un seul membre : repli générique, sans casser le tirage.
     const seul = resolveCustomPrompt(template, [{ userId: alice.userId, name: "Alice" }], `${roomId}:seul`, alice.userId);
     assert.equal(seul, `Qu’est-ce que ${GENERIC_MEMBER} n’oserait jamais avouer ?`);
