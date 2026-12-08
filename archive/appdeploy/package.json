@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/island.test.ts src/api-e2e.test.ts"
+    "test": "node --test src/island.test.ts src/api-e2e.test.ts src/ux1.test.ts src/ux2.test.ts src/ux3.test.ts src/ux4.test.ts src/ux5.test.ts src/ux6.test.ts"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",
