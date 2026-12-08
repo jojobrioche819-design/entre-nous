@@ -84,6 +84,25 @@ export async function ensureProfileColumns(env: Env): Promise<void> {
   }
 }
 
+// Migration défensive du paquet « Notre groupe » (lot G) : la base D1 live a été
+// créée avant cette table ; CREATE TABLE IF NOT EXISTS ne la crée jamais sur une
+// base existante sans cet appel. Appelée depuis les routes custom-questions.
+export async function ensureCustomQuestionsMigration(env: Env): Promise<void> {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS room_custom_questions (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+      author_id TEXT NOT NULL,
+      author_name TEXT NOT NULL,
+      text TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`,
+  ).run();
+  await env.DB.prepare(
+    "CREATE INDEX IF NOT EXISTS room_custom_questions_room_idx ON room_custom_questions(room_id, created_at)",
+  ).run();
+}
+
 // Migration défensive des jetons d'e-mail (vérification d'adresse et
 // réinitialisation de mot de passe) : CREATE TABLE IF NOT EXISTS ne migre
 // pas une base D1 live créée avant la table, et la colonne email_verified
