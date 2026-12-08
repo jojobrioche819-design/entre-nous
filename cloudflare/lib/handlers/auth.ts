@@ -1,6 +1,6 @@
 import type { Env } from "../types.ts";
 import { body, clientIp, json } from "../http.ts";
-import { checkRateLimit, currentUser, ensureEmailTokensMigration } from "../db.ts";
+import { checkRateLimit, currentUser, ensureEmailTokensMigration, ensureOnboardingColumns } from "../db.ts";
 import { bytesToHex, constantTimeEqual, digest, passwordHash } from "../crypto.ts";
 import { sendMail } from "../mail.ts";
 
@@ -59,8 +59,11 @@ export async function handleAuth(request: Request, env: Env, path: string, metho
     const id = crypto.randomUUID();
     const salt = bytesToHex(crypto.getRandomValues(new Uint8Array(16)).buffer);
     const hash = await passwordHash(password, salt);
+    await ensureOnboardingColumns(env);
     try {
-      await env.DB.prepare("INSERT INTO users (id, email, display_name, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, email, name, salt, hash, Date.now()).run();
+      // onboarded = 0 explicite : un nouveau compte doit voir l'onboarding
+      // (le DEFAULT 1 de la colonne ne vaut que pour les comptes existants).
+      await env.DB.prepare("INSERT INTO users (id, email, display_name, password_salt, password_hash, created_at, onboarded) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, email, name, salt, hash, Date.now(), 0).run();
     } catch {
       return json({ error: "email_already_registered" }, 409);
     }

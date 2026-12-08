@@ -1,6 +1,6 @@
 import type { Env } from "../types.ts";
 import { body, clientIp, json } from "../http.ts";
-import { checkRateLimit, currentUser, ensureProfileColumns, isRoomMember } from "../db.ts";
+import { checkRateLimit, currentUser, ensurePresenceColumn, ensureProfileColumns, ensureRoomVisitsMigration, isRoomMember } from "../db.ts";
 import { bytesToHex } from "../crypto.ts";
 
 // Salons et invitations : liste, création, lecture, publications paginées, départ/invitation,
@@ -44,22 +44,43 @@ export async function handleRooms(request: Request, env: Env, path: string, meth
     const room = await env.DB.prepare("SELECT id,title,owner_id AS ownerId,created_at AS createdAt FROM rooms WHERE id = ?").bind(roomId).first<{ id: string; title: string; ownerId: string; createdAt: number }>();
     if (!room) return json({ error: "room_not_found" }, 404);
     await ensureProfileColumns(env);
+    await ensureRoomVisitsMigration(env);
+    await ensurePresenceColumn(env);
+    // Dernière visite lue AVANT les compteurs : GET ne marque jamais la
+    // visite, seul POST /visit le fait (voir ci-dessous).
+    const visitRow = await env.DB.prepare("SELECT last_visit_at AS lastVisitAt FROM room_visits WHERE room_id = ? AND user_id = ?").bind(roomId, user.id).first<{ lastVisitAt: number }>();
+    // Sans ligne de visite, la référence est l'arrivée du membre dans le
+    // salon — le contenu antérieur à son arrivée n'est jamais nouveau.
+    const lastVisitAt = visitRow?.lastVisitAt ?? membership.joinedAt;
     const url = new URL(request.url);
     const postsLimit = Math.min(Math.max(Number.parseInt(url.searchParams.get("limit") ?? "30", 10) || 30, 1), 100);
     const postsOffset = Math.max(Number.parseInt(url.searchParams.get("offset") ?? "0", 10) || 0, 0);
     const postsSinceParam = Number.parseInt(url.searchParams.get("since") ?? "", 10);
     const postsSince = Number.isFinite(postsSinceParam) ? postsSinceParam : 0;
-    const [memberRows, postRows, postCountRow, reactionRows, commentRows] = await Promise.all([
-      env.DB.prepare("SELECT room_members.user_id AS userId, room_members.name, room_members.joined_at AS joinedAt, users.bio AS bio, users.color AS color FROM room_members LEFT JOIN users ON users.id = room_members.user_id WHERE room_members.room_id = ? ORDER BY room_members.joined_at").bind(roomId).all(),
+    const [memberRows, postRows, postCountRow, reactionRows, commentRows, newPostRows, newCommentRows] = await Promise.all([
+      env.DB.prepare("SELECT room_members.user_id AS userId, room_members.name, room_members.joined_at AS joinedAt, room_members.last_seen_at AS lastSeenAt, users.bio AS bio, users.color AS color FROM room_members LEFT JOIN users ON users.id = room_members.user_id WHERE room_members.room_id = ? ORDER BY room_members.joined_at").bind(roomId).all(),
       env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_posts' AND created_at > ? ORDER BY created_at LIMIT ? OFFSET ?").bind(roomId, postsSince, postsLimit, postsOffset).all<{ payload: string }>(),
       env.DB.prepare("SELECT COUNT(*) AS total FROM app_records WHERE room_id = ? AND table_name = 'room_posts' AND created_at > ?").bind(roomId, postsSince).first<{ total: number }>(),
       env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_post_reactions' ORDER BY created_at").bind(roomId).all<{ payload: string }>(),
       env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_post_comments' ORDER BY created_at").bind(roomId).all<{ payload: string }>(),
+      // Nouveautés (lot UX1) : tout le salon, pas seulement la page chargée.
+      env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_posts' AND created_at > ?").bind(roomId, lastVisitAt).all<{ payload: string }>(),
+      env.DB.prepare("SELECT payload FROM app_records WHERE room_id = ? AND table_name = 'room_post_comments' AND created_at > ?").bind(roomId, lastVisitAt).all<{ payload: string }>(),
     ]);
     const parse = (rows: { payload: string }[] | undefined) => (rows || []).map((row) => { try { return JSON.parse(row.payload); } catch { return null; } }).filter(Boolean);
     const posts = parse(postRows.results);
     const postsTotal = postCountRow?.total ?? posts.length;
-    return json({ room, members: memberRows.results || [], posts, postsTotal, postsHasMore: postsOffset + posts.length < postsTotal, reactions: parse(reactionRows.results), comments: parse(commentRows.results) });
+    // Badge « quoi de neuf » (lot UX1) : les contenus du membre lui-même ne
+    // comptent jamais — on ne découvre pas ce qu'on a écrit soi-même.
+    const freshPosts = parse(newPostRows.results).filter((post: any) => post.userId !== user.id);
+    const freshComments = parse(newCommentRows.results).filter((comment: any) => comment.userId !== user.id);
+    const whatsNew = {
+      lastVisitAt,
+      newPosts: freshPosts.length,
+      newComments: freshComments.length,
+      newPostIds: [...new Set([...freshPosts.map((post: any) => post.id), ...freshComments.map((comment: any) => comment.postId)])],
+    };
+    return json({ room, members: memberRows.results || [], posts, postsTotal, postsHasMore: postsOffset + posts.length < postsTotal, reactions: parse(reactionRows.results), comments: parse(commentRows.results), whatsNew });
   }
   const postsMatch = path.match(new RegExp("^/api/rooms/([^/]+)/posts$"));
   if (postsMatch && method === "GET") {
@@ -81,6 +102,37 @@ export async function handleRooms(request: Request, env: Env, path: string, meth
     const postsTotal = postCountRow?.total ?? posts.length;
     return json({ posts, postsTotal, postsHasMore: postsOffset + posts.length < postsTotal });
   }
+  // Visite du carnet (lot UX1, badge « quoi de neuf ») : marque le salon
+  // comme vu à l'instant pour le membre courant. Le GET salon ne marque
+  // jamais la visite : ouvrir le salon affiche les nouveautés, seul le
+  // fait d'ouvrir le carnet (ou de quitter le salon après l'avoir lu)
+  // les efface — un élément non lu ne devient jamais « vu ».
+  const visitMatch = path.match(/^\/api\/rooms\/([^/]+)\/visit$/);
+  if (visitMatch && method === "POST") {
+    const user = await currentUser(request, env);
+    if (!user) return json({ error: "authentication_required" }, 401);
+    const roomId = decodeURIComponent(visitMatch[1]);
+    if (!await isRoomMember(env, roomId, user.id)) return json({ error: "room_not_found" }, 404);
+    await ensureRoomVisitsMigration(env);
+    const now = Date.now();
+    await env.DB.prepare("INSERT INTO room_visits (room_id, user_id, last_visit_at) VALUES (?,?,?) ON CONFLICT(room_id, user_id) DO UPDATE SET last_visit_at = excluded.last_visit_at").bind(roomId, user.id, now).run();
+    return json({ lastVisitAt: now });
+  }
+  // Présence (lot UX4) : signal léger d'activité, sans géolocalisation ni
+  // surveillance fine. Le client l'appelle au plus une fois par minute tant
+  // que le salon est ouvert ; le serveur ne conserve que last_seen_at, et le
+  // client n'affiche qu'une pastille « en ligne » (seuil ~5 min) — jamais
+  // d'horodatage ni de « vu à ».
+  const pingMatch = path.match(/^\/api\/rooms\/([^/]+)\/ping$/);
+  if (pingMatch && method === "POST") {
+    const user = await currentUser(request, env);
+    if (!user) return json({ error: "authentication_required" }, 401);
+    const roomId = decodeURIComponent(pingMatch[1]);
+    if (!await isRoomMember(env, roomId, user.id)) return json({ error: "room_access_denied" }, 403);
+    await ensurePresenceColumn(env);
+    await env.DB.prepare("UPDATE room_members SET last_seen_at = ? WHERE room_id = ? AND user_id = ?").bind(Date.now(), roomId, user.id).run();
+    return json({ ok: true });
+  }
   // Room membership and invitation lifecycle
   const roomAction = path.match(/^\/api\/rooms\/([^/]+)\/(leave|invite)$/);
   if (roomAction && method === "POST") {
@@ -91,12 +143,14 @@ export async function handleRooms(request: Request, env: Env, path: string, meth
     if (roomAction[2] === "leave") {
       const room = await env.DB.prepare("SELECT owner_id AS ownerId FROM rooms WHERE id = ?").bind(roomId).first<{ ownerId: string }>();
       await env.DB.prepare("DELETE FROM room_members WHERE room_id = ? AND user_id = ?").bind(roomId, user.id).run();
+      await env.DB.prepare("DELETE FROM room_visits WHERE room_id = ? AND user_id = ?").bind(roomId, user.id).run();
       const remaining = await env.DB.prepare("SELECT user_id AS userId FROM room_members WHERE room_id = ? ORDER BY joined_at LIMIT 1").bind(roomId).first<{ userId: string }>();
       if (!remaining) {
         await env.DB.prepare("DELETE FROM rooms WHERE id = ?").bind(roomId).run();
         await env.DB.prepare("DELETE FROM app_records WHERE room_id = ?").bind(roomId).run();
         await env.DB.prepare("DELETE FROM room_custom_questions WHERE room_id = ?").bind(roomId).run();
         await env.DB.prepare("DELETE FROM invites WHERE room_id = ?").bind(roomId).run();
+        await env.DB.prepare("DELETE FROM room_visits WHERE room_id = ?").bind(roomId).run();
       } else if (room && room.ownerId === user.id) {
         await env.DB.prepare("UPDATE rooms SET owner_id = ? WHERE id = ?").bind(remaining.userId, roomId).run();
       }
@@ -126,6 +180,7 @@ export async function handleRooms(request: Request, env: Env, path: string, meth
     await env.DB.prepare("DELETE FROM app_records WHERE room_id = ?").bind(roomId).run();
     await env.DB.prepare("DELETE FROM room_custom_questions WHERE room_id = ?").bind(roomId).run();
     await env.DB.prepare("DELETE FROM invites WHERE room_id = ?").bind(roomId).run();
+    await env.DB.prepare("DELETE FROM room_visits WHERE room_id = ?").bind(roomId).run();
     return json({ ok: true });
   }
   const inviteMatch = path.match(/^\/api\/invites\/([^/]+)(?:\/(join))?$/);
