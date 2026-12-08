@@ -84,6 +84,56 @@ export async function ensureProfileColumns(env: Env): Promise<void> {
   }
 }
 
+// Migration défensive des visites de salon (lot UX1, badge « quoi de neuf ») :
+// la base D1 live a été créée avant cette table ; CREATE TABLE IF NOT EXISTS
+// ne la crée jamais sur une base existante sans cet appel. Appelée depuis les
+// routes de lecture et de visite des salons.
+export async function ensureRoomVisitsMigration(env: Env): Promise<void> {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS room_visits (
+      room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      last_visit_at INTEGER NOT NULL,
+      PRIMARY KEY(room_id, user_id)
+    )`,
+  ).run();
+  await env.DB.prepare(
+    "CREATE INDEX IF NOT EXISTS room_visits_user_idx ON room_visits(user_id, last_visit_at)",
+  ).run();
+}
+
+// Auto-migration de l'embarquement (lot UX2) : la table users du D1 live a
+// été créée avant les colonnes onboarded et avatar_symbol ; CREATE TABLE IF
+// NOT EXISTS ne les ajoute jamais. Chaque ALTER est isolé : l'erreur
+// « colonne déjà existante » est ignorée. Le DEFAULT 1 de onboarded fait
+// le basculement des comptes existants : en vraie D1, ALTER TABLE ...
+// ADD COLUMN ... DEFAULT 1 remplit les lignes existantes à 1 — les comptes
+// créés avant la fonctionnalité ne verront donc jamais l'onboarding.
+// Les nouveaux comptes insèrent explicitement onboarded = 0 (auth.ts).
+export async function ensureOnboardingColumns(env: Env): Promise<void> {
+  for (const sql of [
+    "ALTER TABLE users ADD COLUMN onboarded INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE users ADD COLUMN avatar_symbol TEXT NOT NULL DEFAULT ''",
+  ]) {
+    try {
+      await env.DB.prepare(sql).run();
+    } catch {
+      // Colonne déjà présente : rien à faire.
+    }
+  }
+}
+
+// Migration défensive de la présence (lot UX4) : la base D1 live a été créée
+// avant la colonne last_seen_at de room_members ; CREATE TABLE IF NOT EXISTS
+// ne l'ajoute jamais. L'erreur « colonne déjà existante » est ignorée.
+export async function ensurePresenceColumn(env: Env): Promise<void> {
+  try {
+    await env.DB.prepare("ALTER TABLE room_members ADD COLUMN last_seen_at INTEGER").run();
+  } catch {
+    // Colonne déjà présente : rien à faire.
+  }
+}
+
 // Migration défensive du paquet « Notre groupe » (lot G) : la base D1 live a été
 // créée avant cette table ; CREATE TABLE IF NOT EXISTS ne la crée jamais sur une
 // base existante sans cet appel. Appelée depuis les routes custom-questions.
