@@ -1513,6 +1513,25 @@ body { background:#171313!important; background-image:radial-gradient(ellipse at
 .secret-answer-actions .primary-button {display:inline-flex;align-items:center;gap:8px;padding:12px 16px;}
 .secret-pass-button {display:inline-flex;align-items:center;gap:7px;padding:12px 14px;border:1px solid #b08a5e;border-radius:4px 12px 5px 11px;background:transparent;color:#5c4632;font-size:10px;font-weight:900;letter-spacing:.1em;cursor:pointer;}
 .secret-unlock-card p.secret-answer-confirm {margin-top:2px;padding:9px 11px;border-radius:8px;background:#3c5a3f;color:#eaf6df;font-size:11px;font-weight:700;}
+/* Rituel hebdo (lot UX5) : carte parchemin en haut du carnet, au-dessus du
+   fil. Couleurs sombres explicites : la règle globale .room-screen h3 met
+   les titres en crème, illisible sur fond parchemin (même piège que la
+   carte bonus — voir fix-forme). */
+.weekly-ritual {margin:0 0 18px;padding:19px 15px;background:#f3e3c3;color:#2b201b;border:1px dashed #8c6548;border-radius:4px 12px 5px 11px;transform:rotate(-.6deg);}
+.weekly-ritual .weekly-head {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;align-items:baseline;}
+.weekly-ritual .weekly-head .event-label {color:#9b563b;}
+.weekly-ritual .weekly-head strong {font-size:11px;color:#5c4632;}
+.weekly-tag {display:block;margin-top:12px;font-size:9px;font-weight:900;letter-spacing:.12em;color:#9b563b;}
+.room-screen .weekly-ritual h3 {font:italic 23px 'Playfair Display',serif;margin:10px 0;color:#2b201b !important;}
+.weekly-ritual p {color:#6b5546;font-size:12px;line-height:1.55;margin:8px 0;}
+.weekly-ritual .weekly-play {display:inline-flex;align-items:center;gap:8px;margin-top:10px;padding:12px 16px;}
+.weekly-highlight {margin-top:16px;padding-top:14px;border-top:1px dashed #b08a5e;}
+.weekly-highlight .weekly-tag {margin-top:0;}
+.weekly-highlight-meta {font-size:10px;font-weight:800;letter-spacing:.04em;color:#8a5a33 !important;}
+.weekly-highlight-prompt {font:italic 17px 'Playfair Display',serif;color:#2b201b !important;}
+.weekly-highlight-answer {color:#6b5546;}
+.weekly-highlight-link {margin-top:6px;padding:0;border:0;background:transparent;color:#9b563b;font-size:10px;font-weight:900;letter-spacing:.1em;cursor:pointer;text-decoration:underline;}
+.weekly-highlight-empty {margin-top:14px;padding-top:12px;border-top:1px dashed #b08a5e;font-size:11px;font-style:italic;}
 .intensity-selector {display:flex;gap:7px;flex-wrap:wrap;margin:10px 0 17px;}
 .intensity-selector button {padding:10px 12px;border:1px dashed #8f715a;border-radius:999px;background:#291c18;color:#ead3bf;font-size:10px;font-weight:800;}
 .intensity-selector button.intensity-active {background:#e5bd73;color:#30271f;border-style:solid;border-color:#e5bd73;box-shadow:0 3px 0 #8d6549;}
@@ -2669,6 +2688,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .room-screen .feed-answer {color:#fff2e6!important;}
 .room-screen .feed-card-fresh {position:relative;border-color:#e8c0ff!important;box-shadow:0 0 0 1px #e8c0ff35,0 0 28px #d88cff20!important;animation:feed-arrival .65s cubic-bezier(.2,.8,.2,1) both;}
 .room-screen .feed-fresh-badge {display:inline-flex;align-items:center;gap:4px;flex-shrink:0;padding:5px 8px;border:1px solid #e8c0ff80;border-radius:99px;background:#633d70;color:#ffe8ff;font-size:8px;font-weight:900;letter-spacing:.09em;white-space:nowrap;}
+/* Badge « quoi de neuf » (lot UX1) : compteur doré dans l'en-tête du salon,
+   pastille « Nouveau » sur les publications non lues du carnet. */
+.room-screen .whats-new-badge {display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:7px 12px;border:1px solid #e5bd7380;border-radius:99px;background:#e5bd73;color:#29241f;font-size:11px;font-weight:900;letter-spacing:.06em;cursor:pointer;}
+.room-screen .whats-new-badge:hover {background:#f1d9a8;}
+.room-screen .whats-new-pill {display:inline-flex;align-items:center;flex-shrink:0;padding:5px 8px;border:1px solid #e5bd7380;border-radius:99px;background:#e5bd73;color:#29241f;font-size:8px;font-weight:900;letter-spacing:.09em;white-space:nowrap;}
+@media(max-width:360px){.room-screen .whats-new-pill{font-size:7px;padding:4px 6px}.room-screen .whats-new-badge{font-size:10px;padding:6px 10px}}
 @keyframes feed-arrival {0%{opacity:.35;transform:translateY(12px) scale(.99)}65%{opacity:1;transform:translateY(-2px)}100%{opacity:1;transform:none}}
 @media(max-width:360px){.room-screen .feed-card-top{flex-wrap:wrap;align-items:flex-start}.room-screen .feed-fresh-badge{font-size:7px;padding:4px 6px}}
 @media(prefers-reduced-motion:reduce){.room-screen .feed-card-fresh{animation:none!important;}}
@@ -3348,7 +3373,7 @@ body {
 .room-screen .add-member { color:#f5dfb8 !important; background:#315b5b !important; border:1px solid #c5d7a966 !important; }
 .room-screen .island-exploration {
   margin:28px auto 35px !important; padding:clamp(15px,3vw,24px) !important; max-width:950px;
-  border:1px solid #b5d1a577 !important; border-radius:46% 46% 24px 24px/8% 8% 24px 24px !important;
+  border:1px solid #b5d1a577 !important; border-radius:46% 46% 24px 24px/24px 24px 24px 24px !important; /* UX6-TITLE : le rayon vertical du dôme (8 % de la hauteur, ~62 px) + overflow:hidden rognaient l'en-tête : la courbe coupait le « ✧ », le « T » de TON et la fin du sous-titre à toutes les largeurs (balayage elementFromPoint : 26 px coupés à gauche, ~14 px à droite à 1280/1920 px). Plafonné à 24 px : le dôme reste (46 % horizontal, comme la carte intérieure) mais la courbe ne peut plus atteindre la ligne du titre, quelle que soit la hauteur de la carte. */
   background:radial-gradient(ellipse at 50% 10%,#d5d6a322,transparent 50%),linear-gradient(165deg,#244c4a,#173c42 55%,#112d3d) !important;
   box-shadow:0 20px 42px #020b1a99,inset 0 0 0 5px #f5e6c50a !important;
 }
@@ -4222,4 +4247,72 @@ body {
   .auth-screen .auth-art .auth-far-island,
   .home-screen.club-secret .island-art { animation: none !important; }
   .atlas-island-field, .atlas-far-islands { transform: none !important; transition: none !important; }
+}
+
+/* Onboarding première arrivée (lot UX2) : voile plein écran au-dessus de
+   l'appli, carte sombre nuit étoilée, accent citron vert comme le reste. */
+.onboarding-overlay { position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at 50% 20%,#2c3a2e,#141816 75%);overflow-y:auto; }
+.onboarding-card { width:100%;max-width:420px;margin:auto;padding:26px 22px 20px;border:1px solid #414844;border-radius:24px;background:#202824;color:#f4f0e8;box-shadow:0 24px 60px rgba(0,0,0,.55); }
+.onboarding-top { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px; }
+.onboarding-step { font-size:9px;font-weight:900;letter-spacing:.16em;color:#d8ff65;text-transform:uppercase; }
+.onboarding-body { text-align:center; }
+.onboarding-icon { display:inline-grid;place-items:center;width:58px;height:58px;margin-bottom:14px;border:1px solid #d8ff65;border-radius:50%;background:#d8ff6514;color:#d8ff65; }
+.onboarding-body h2 { margin:0 0 12px;font-family:'Playfair Display',serif;font-size:26px;line-height:1.15;color:#f4f0e8; }
+.onboarding-body p { margin:0 0 12px;font-size:13px;line-height:1.6;color:#c9cfc4; }
+.onboarding-preview { display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:96px;height:96px;margin:0 auto 16px;border-radius:50%;color:#17191b;box-shadow:0 0 0 9px rgba(255,255,255,.08); }
+.onboarding-preview-initials { font-size:26px;font-weight:900;line-height:1; }
+.onboarding-preview-symbol { font-size:18px;line-height:1; }
+.onboarding-colors { display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin:18px 0 6px; }
+.onboarding-color { width:44px;height:44px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0; }
+.onboarding-color.chosen { outline:2px solid #f4f0e8;outline-offset:3px; }
+.onboarding-symbols { display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:12px 0 4px; }
+.onboarding-symbol { display:grid;place-items:center;width:44px;height:44px;border:1px solid #454b46;border-radius:50%;background:#171c1a;color:#f4f0e8;font-size:20px;cursor:pointer; }
+.onboarding-symbol.chosen { border-color:#d8ff65;background:#d8ff6520;color:#d8ff65; }
+.onboarding-error { margin:12px 0 0;text-align:center;font-size:12px;color:#ff947b; }
+.onboarding-dots { display:flex;justify-content:center;gap:7px;margin:20px 0 14px; }
+.onboarding-dots span { width:8px;height:8px;border-radius:50%;background:#454b46; }
+.onboarding-dots span.on { background:#d8ff65; }
+.onboarding-dots span.done { background:#8ba888; }
+.onboarding-actions { display:flex;gap:10px; }
+.onboarding-actions .primary-button, .onboarding-actions .secondary-button { flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px; }
+.onboarding-skip { display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin-top:12px;padding:8px;border:none;background:none;color:#9fa89f;font:inherit;font-size:11px;cursor:pointer;text-decoration:underline; }
+.onboarding-skip:disabled, .onboarding-actions button:disabled { opacity:.55;cursor:default; }
+@media(max-width:350px){ .onboarding-card{padding:20px 16px 16px} .onboarding-body h2{font-size:23px} .onboarding-color,.onboarding-symbol{width:40px;height:40px} }
+
+/* ---- Groupe vivant (lot UX4) ---- */
+/* Compteur « X/Y ont répondu » sur la carte en cours. */
+.prompt-answered {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 6px 11px;
+  border: 1px solid #e0d5bd;
+  border-radius: 20px;
+  background: #fbf7ee;
+  color: #6b5f45;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.prompt-answered.is-complete {
+  border-color: #7d9a70;
+  background: #eef4e6;
+  color: #4a6b3f;
+}
+/* Pastille de présence sur l'avatar d'un membre : verte quand en ligne
+   (activité vue il y a moins de 5 min), discrète sinon. Aucun horodatage. */
+.member-avatar .presence-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--paper, #fbf7ee);
+  border-radius: 50%;
+  background: #b9b2a4;
+}
+.member-avatar .presence-dot.is-online {
+  background: #7d9a70;
+  box-shadow: 0 0 0 3px #7d9a7022;
 }

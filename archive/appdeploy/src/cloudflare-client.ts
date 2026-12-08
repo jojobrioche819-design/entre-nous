@@ -36,14 +36,14 @@ export const api = {
   put: <T = any>(path: string, data?: unknown) => request<T>('PUT', path, { data: data ?? {} }),
 };
 
-export type UserProfile = { userId: string; name: string; email?: string; bio: string; color: string };
+export type UserProfile = { userId: string; name: string; email?: string; bio: string; color: string; onboarded?: boolean; avatar?: string };
 
 export const profile = {
   async getProfile(): Promise<UserProfile> {
     const response = await api.get<{ user: UserProfile }>('/api/profile');
     return response.data.user;
   },
-  async updateProfile(data: { bio?: string; color?: string }): Promise<UserProfile> {
+  async updateProfile(data: { bio?: string; color?: string; avatar?: string; onboarded?: boolean }): Promise<UserProfile> {
     const response = await api.put<{ user: UserProfile }>('/api/profile', data);
     return response.data.user;
   },

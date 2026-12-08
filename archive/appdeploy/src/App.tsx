@@ -29,10 +29,18 @@ import {
 } from 'lucide-react';
 import { LockKeyhole } from 'lucide-react';
 import Grimoire from './Grimoire';
+import { Onboarding } from './onboarding';
+import { shouldShowOnboarding } from './onboarding-logic';
+import type { OnboardingChoice } from './onboarding';
+import { countAnsweredForPrompt, countOnline, isOnline } from './presence';
 import { islandGrowthLevel as calcIslandGrowthLevel, momentsToNextLevel } from './island';
 import { progressionStages, unlockedStageIds, nextLockedStage } from './progression';
 import { buildCustomDeck } from './custom-questions';
+import { formatWeekRange, highlightOfWeek, weeklyQuestion } from './weekly';
 import type { CustomQuestion } from './custom-questions';
+import { usePwaInstall } from './pwa';
+import { computeWhatsNew, formatWhatsNewLabel } from './whats-new';
+import type { WhatsNewSnapshot } from './whats-new';
 
 type Room = { id: string; title: string; ownerId: string; createdAt: number; memberCount?: number; interactionCount?: number };
 type Post = {
@@ -82,12 +90,12 @@ async function resizePhoto(dataUrl: string, maxSide = 900): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.75);
 }
 type MuseumMemory = { id: string; roomId: string; userId: string; name: string; kind: string; title: string; text: string; sourcePostId?: string; photoPath?: string; createdAt: number };
-type Member = { userId: string; name: string; joinedAt: number; bio?: string; color?: string };
+type Member = { userId: string; name: string; joinedAt: number; bio?: string; color?: string; lastSeenAt?: number | null };
 type PostReaction = { id: string; postId: string; userId: string; name: string; emoji: string; createdAt: number };
 type PostComment = { id: string; postId: string; userId: string; name: string; text: string; createdAt: number };
 const POSTS_PAGE_SIZE = 30;
 
-type RoomData = { room: Room; members: Member[]; posts: Post[]; postsTotal?: number; postsHasMore?: boolean; reactions: PostReaction[]; comments: PostComment[] };
+type RoomData = { room: Room; members: Member[]; posts: Post[]; postsTotal?: number; postsHasMore?: boolean; reactions: PostReaction[]; comments: PostComment[]; whatsNew?: WhatsNewSnapshot };
 type SecretMission = { id: string; roomId: string; userId: string; text: string; completed: boolean; assignedAt: number; completedAt?: number };
 type SecretRole = { id: string; roomId: string; userId: string; title: string; text: string; completed: boolean; assignedAt: number; completedAt?: number };
 type GroupVote = { round: { id: string; roomId: string; prompt: string; status: 'open' | 'revealed'; createdAt: number } | null; voteCount: number; predictionCount: number; totalMembers: number; participantIds: string[]; isParticipant: boolean; myVoteTargetId: string | null; myPredictionTargetId: string | null; correctPredictionCount: number; results: { userId: string; name: string; count: number; predictedCount: number; correctPredictors: string[] }[] };
@@ -309,6 +317,9 @@ function MiniIsland({ palette = 'moss' }: { palette?: MiniIslandPalette }) {
 }
 
 function App() {
+  // PWA (lot UX3) : enregistre le service worker, propose l'installation
+  // uniquement quand le navigateur le permet (bouton discret, jamais de pop-up).
+  const { canInstall, promptInstall } = usePwaInstall();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');   const [forgotEmail, setForgotEmail] = useState('');   const [forgotMessage, setForgotMessage] = useState('');   const [resetToken, setResetToken] = useState('');   const [resetPasswordValue, setResetPasswordValue] = useState('');   const [resetMessage, setResetMessage] = useState('');   const [verifyMessage, setVerifyMessage] = useState('');
   const [authEmail, setAuthEmail] = useState('');
@@ -343,6 +354,10 @@ function App() {
   const [showProfile, setShowProfile] = useState(false); const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [emailVerified, setEmailVerified] = useState(false); const [profileBio, setProfileBio] = useState(localStorage.getItem('en-bio') || '');
   const [profileColor, setProfileColor] = useState(localStorage.getItem('en-color') || 'lime');
+  const [profileAvatar, setProfileAvatar] = useState('');
+  // UX2 — onboarding première arrivée : vrai uniquement pour un compte qui
+  // dit explicitement onboarded = false (voir shouldShowOnboarding).
+  const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [selectedVote, setSelectedVote] = useState('');
@@ -380,6 +395,11 @@ const [loadingMorePosts, setLoadingMorePosts] = useState(false);
   const [showActivity, setShowActivity] = useState(false);
   const [showProgress, setShowProgress] = useState(false);
   const [activeIslandPage, setActiveIslandPage] = useState<'map' | 'play' | 'secrets' | 'links' | 'memories'>('map');
+  // Badge « quoi de neuf » (lot UX1) : instantané serveur reçu au chargement
+  // du salon (dernière visite + compteurs sur tout le salon) et instant
+  // local où le carnet a été ouvert pendant cette visite.
+  const [newsSnapshot, setNewsSnapshot] = useState<WhatsNewSnapshot | null>(null);
+  const [feedViewedAt, setFeedViewedAt] = useState<number | null>(null);
   const [tutorialFeature, setTutorialFeature] = useState<string | null>(null);
   const [tutorialSeen, setTutorialSeen] = useState<string[]>([]);
   const [tutorialRoomKey, setTutorialRoomKey] = useState('');
@@ -434,6 +454,11 @@ const [loadingMorePosts, setLoadingMorePosts] = useState(false);
       ? shuffleForGroup(intensity === 'mix' ? [...decks[kind], ...deepDecks[kind]] : intensity === 'deep' ? [...deepDecks[kind]] : [...spicyDecks[kind]], roomData.room.id, kind + intensity)
       : decks[kind];
   const currentPrompt = eventMode ? eventCards[eventStep].text : specialCard ? specialCard.text : currentDeck.length ? currentDeck[deckIndex % currentDeck.length] : 'Ajoutez une première question à ce paquet pour pouvoir jouer.';
+  // Groupe vivant (lot UX4) : « X/Y ont répondu » sur la carte en cours —
+  // calculé à partir des réponses chargées et des membres actuels du salon
+  // (voir presence.ts) — et nombre de membres en ligne (seuil ~5 min).
+  const cardAnswered = roomData ? countAnsweredForPrompt(roomData.members, roomData.posts, currentPrompt) : { answered: 0, total: 0, answeredIds: [] as string[] };
+  const onlineCount = roomData ? countOnline(roomData.members) : 0;
   const latestVotePost = roomData?.posts.filter(post => post.kind === 'vote').slice(-1)[0] || null;
   const voteTallies = latestVotePost
     ? (roomData?.posts || []).filter(post => post.kind === 'vote' && post.prompt === latestVotePost.prompt).reduce((counts, post) => {
@@ -444,6 +469,18 @@ const [loadingMorePosts, setLoadingMorePosts] = useState(false);
     : {};
   const highestVoteCount = Math.max(1, ...Object.values(voteTallies));
   const answeredCount = roomData?.posts.length || 0;
+  // Badge « quoi de neuf » (lot UX1) : les pastilles se calculent depuis la
+  // dernière visite (instantané serveur) et persistent pendant la visite du
+  // salon ; le compteur du badge s'efface dès que le carnet a été ouvert,
+  // puis ne compte plus que les moments arrivés ensuite (polling inclus).
+  const newsSinceOpen = roomData && newsSnapshot
+    ? computeWhatsNew(roomData.posts, roomData.comments, newsSnapshot.lastVisitAt, user?.userId ?? '')
+    : null;
+  const newsBadgeCount = !roomData || !newsSnapshot
+    ? 0
+    : feedViewedAt === null
+      ? newsSnapshot.newPostIds.length
+      : computeWhatsNew(roomData.posts, roomData.comments, feedViewedAt, user?.userId ?? '').count;
   const islandGrowthLevel = calcIslandGrowthLevel(answeredCount);
   const islandGrowthNames = ['Île en éveil', 'Premières pousses', 'Jardin vivant', 'Village habité', 'Terre lumineuse', 'Archipel fleuri', 'Sanctuaire du cercle'];
   // Progression COLLECTIVE (lot B) : les déblocages se basent sur les moments
@@ -696,8 +733,14 @@ const roomDataRef = useRef<RoomData | null>(null);
   const loadRoom = useCallback(async (id: string, opts?: { postsOffset?: number; poll?: boolean }) => {
     const requestId = ++loadRoomRequestRef.current;
   let effectivePosts: Post[] = roomDataRef.current?.posts ?? [];
+  // Groupe vivant (lot UX4) : le sondage passe par la lecture complète du
+  // salon (mêmes paramètres limit/since que l'ancien /posts) pour que les
+  // réactions, les commentaires et la présence des autres membres arrivent
+  // aussi sans rechargement complet — l'ancien /posts ne renvoyait que les
+  // publications, donc une réaction posée par quelqu'un d'autre restait
+  // invisible jusqu'au prochain chargement complet.
   const postsQuery = opts?.poll
-    ? '/posts?limit=' + POSTS_PAGE_SIZE + '&since=' + (effectivePosts.length ? Math.max(...effectivePosts.map(post => post.createdAt)) : 0)
+    ? '?limit=' + POSTS_PAGE_SIZE + '&since=' + (effectivePosts.length ? Math.max(...effectivePosts.map(post => post.createdAt)) : 0)
     : opts?.postsOffset
       ? '?limit=' + POSTS_PAGE_SIZE + '&offset=' + opts.postsOffset
       : '?limit=' + POSTS_PAGE_SIZE;
@@ -706,12 +749,12 @@ const roomDataRef = useRef<RoomData | null>(null);
     const fetched = response.data as RoomData | { posts: Post[]; postsTotal?: number; postsHasMore?: boolean };
   let loadedRoom: RoomData;
   if (opts?.poll) {
-    const fresh = fetched as { posts: Post[]; postsTotal?: number; postsHasMore?: boolean };
+    const fresh = fetched as RoomData;
     const known = new Set(effectivePosts.map(post => post.id));
     effectivePosts = [...effectivePosts, ...fresh.posts.filter(post => !known.has(post.id))];
     const current = roomDataRef.current;
     if (!current || current.room.id !== id) return;
-    loadedRoom = { ...current, posts: effectivePosts, postsTotal: fresh.postsTotal ?? current.postsTotal, postsHasMore: fresh.postsHasMore ?? current.postsHasMore };
+    loadedRoom = { ...current, posts: effectivePosts, postsTotal: fresh.postsTotal ?? current.postsTotal, postsHasMore: fresh.postsHasMore ?? current.postsHasMore, reactions: fresh.reactions ?? current.reactions, comments: fresh.comments ?? current.comments, members: fresh.members ?? current.members };
   } else if (opts?.postsOffset) {
     const known = new Set(effectivePosts.map(post => post.id));
     effectivePosts = [...effectivePosts, ...(fetched as RoomData).posts.filter(post => !known.has(post.id))];
@@ -719,6 +762,10 @@ const roomDataRef = useRef<RoomData | null>(null);
   } else {
     loadedRoom = fetched as RoomData;
     effectivePosts = loadedRoom.posts;
+    // UX1-NEWS : nouvel instantané « quoi de neuf » à chaque chargement
+    // complet du salon ; le compteur repart de la dernière visite serveur.
+    if (loadedRoom.whatsNew) setNewsSnapshot(loadedRoom.whatsNew);
+    setFeedViewedAt(null);
   }
     setRoomData(loadedRoom);
     setActiveRoomId(id);
@@ -813,6 +860,22 @@ const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperR
   }, []);
 
   loadRoomRef.current = loadRoom;
+  // Groupe vivant (lot UX4) : signal de présence léger — au plus un ping par
+  // minute tant que le salon est ouvert, silencieux en cas d'échec. Après un
+  // ping réussi, la pastille du membre courant passe en ligne tout de suite,
+  // sans attendre le prochain sondage.
+  const lastPingRef = useRef(0);
+  const pingPresence = useCallback(async (id: string) => {
+    if (Date.now() - lastPingRef.current < 60000) return;
+    lastPingRef.current = Date.now();
+    try {
+      await api.post('/api/rooms/' + encodeURIComponent(id) + '/ping');
+      const now = Date.now();
+      setRoomData(current => current && current.room.id === id ? { ...current, members: current.members.map(member => member.userId === user?.userId ? { ...member, lastSeenAt: now } : member) } : current);
+    } catch {
+      // Présence best-effort : un ping raté ne bloque ni le salon ni le sondage.
+    }
+  }, [user?.userId]);
   activeRoomRef.current = activeRoomId;
 roomDataRef.current = roomData;
 
@@ -825,6 +888,19 @@ const loadMorePosts = useCallback(async () => {
     setLoadingMorePosts(false);
   }
 }, [roomData, loadingMorePosts, loadRoom]);
+
+  // UX1-NEWS : ouvrir le carnet marque le salon comme vu côté serveur et
+  // efface le compteur du badge pour cette visite. Les pastilles restent
+  // visibles pendant la lecture (elles se calculent depuis la dernière
+  // visite serveur, pas depuis cette ouverture).
+  useEffect(() => {
+    if (activeIslandPage !== 'memories' || !roomData || !newsSnapshot) return;
+    let cancelled = false;
+    api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/visit').then(() => {
+      if (!cancelled) setFeedViewedAt(Date.now());
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [activeIslandPage, roomData?.room.id, newsSnapshot]);
 
   useEffect(() => {
     if (!roomData || !user) return;
@@ -1106,6 +1182,8 @@ const loadMorePosts = useCallback(async () => {
           const savedProfile = await profile.getProfile();
           setProfileBio(savedProfile.bio || '');
           setProfileColor(savedProfile.color || '');
+          setProfileAvatar(savedProfile.avatar || '');
+          setNeedsOnboarding(shouldShowOnboarding(savedProfile));
           localStorage.setItem('en-bio', savedProfile.bio || '');
           localStorage.setItem('en-color', savedProfile.color || ''); setEmailVerified(Boolean((savedProfile as UserProfile & { email_verified?: boolean }).email_verified));
         } catch {
@@ -1121,6 +1199,18 @@ const loadMorePosts = useCallback(async () => {
       )
       .finally(() => setLoading(false));
   }, [loadRooms]);
+  // UX2 — fin de l'onboarding : la couleur et le symbole choisis alimentent
+  // le profil existant (bio/couleur), et onboarded = true fait disparaître
+  // l'onboarding pour de bon. En cas d'échec, l'erreur remonte au composant
+  // qui laisse réessayer au lieu de refermer.
+  async function completeOnboarding(choice: OnboardingChoice) {
+    const saved: UserProfile = await profile.updateProfile({ color: choice.color, avatar: choice.avatar, onboarded: true });
+    localStorage.setItem('en-color', saved.color);
+    setProfileColor(saved.color);
+    setProfileAvatar(saved.avatar || choice.avatar);
+    setNeedsOnboarding(false);
+    setNotice('Bienvenue dans le cercle !');
+  }
   // Premier geste de l'utilisateur : créer et reprendre le contexte audio,
   // puis démarrer la musique, où que ce soit sur la page.
   useEffect(() => {
@@ -1173,6 +1263,7 @@ const loadMorePosts = useCallback(async () => {
     if (!roomData) return;
     const refreshIfVisible = () => {
       if (document.visibilityState === 'visible' && activeRoomRef.current) {
+        void pingPresence(activeRoomRef.current);
         void loadRoomRef.current(activeRoomRef.current, { poll: true }).catch(() => undefined);
       }
     };
@@ -1182,12 +1273,13 @@ const loadMorePosts = useCallback(async () => {
     window.addEventListener('online', refreshIfVisible);
     document.addEventListener('visibilitychange', onVisibility);
     const interval = window.setInterval(refreshIfVisible, 25000);
+    void pingPresence(roomData.room.id);
     return () => {
       window.removeEventListener('online', refreshIfVisible);
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(interval);
     };
-  }, [roomData?.room.id]);
+  }, [roomData?.room.id, pingPresence]);
 
   useEffect(() => {
     if (!roomData) return;
@@ -1663,6 +1755,14 @@ const loadMorePosts = useCallback(async () => {
   }
 
   function backHome() {
+    // UX1-NEWS : si le carnet a été lu pendant cette visite, la sortie
+    // marque le salon comme vu — les moments arrivés pendant la lecture ne
+    // reviendront pas comme « nouveaux » à la prochaine ouverture.
+    if (roomData && feedViewedAt !== null) {
+      api.post('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/visit').catch(() => undefined);
+    }
+    setNewsSnapshot(null);
+    setFeedViewedAt(null);
     setActiveRoomId('');
     setRoomData(null);
     setShowInvite(false);
@@ -1795,6 +1895,10 @@ const loadMorePosts = useCallback(async () => {
 
   return (
     <main className="app-shell" onClickCapture={handleButtonSound}>
+      {/* UX2-ONBOARDING */}
+      {needsOnboarding && user && (
+        <Onboarding name={pseudo || user.name} onComplete={completeOnboarding} />
+      )}
       {/* Musique d'ambiance : vraie piste audio en boucle (lot C2). */}
       <audio ref={musicRef} src={MUSIC_SRC} loop preload="auto" aria-hidden="true" />
       <header className="topline app-topline">
@@ -1821,7 +1925,14 @@ const loadMorePosts = useCallback(async () => {
               <p>
                 {roomData.members.length} personne
                 {roomData.members.length > 1 ? 's' : ''} dans la conversation
+                {onlineCount > 0 && <> · {onlineCount} en ligne</>}
               </p>
+              {/* UX1-NEWS */}
+              {newsBadgeCount > 0 && (
+                <button type="button" className="whats-new-badge" onClick={() => openIslandPage('memories')} aria-label={formatWhatsNewLabel(newsBadgeCount) + ' dans le carnet — voir les nouveautés'}>
+                  <span aria-hidden="true">✦</span> {formatWhatsNewLabel(newsBadgeCount)}
+                </button>
+              )}
             </div>
             <button
               className="icon-button"
@@ -1831,6 +1942,7 @@ const loadMorePosts = useCallback(async () => {
               <Link2 size={19} />
             </button>
           </div>
+          {/* UX4-PRESENCE */}
           <div className="member-row">
             {roomData.members.map((member, index) => (
               <div
@@ -1840,6 +1952,7 @@ const loadMorePosts = useCallback(async () => {
               >
                 {member.name.slice(0, 1).toUpperCase()}
                 <span>{index === 0 ? '✦' : ''}</span>
+                <i className={'presence-dot' + (isOnline(member.lastSeenAt) ? ' is-online' : '')} aria-label={member.name + (isOnline(member.lastSeenAt) ? ' en ligne' : ' hors ligne')} />
               </div>
             ))}
             <button className="add-member" onClick={createInvite}>
@@ -2173,6 +2286,12 @@ const loadMorePosts = useCallback(async () => {
               <span className="next-prompt">
                 {revealPrompt ? 'TOUCHE POUR REFERMER LA CARTE' : 'LAISSE-TOI SURPRENDRE'}
               </span>
+              {/* UX4-ANSWERED */}
+              {revealPrompt && currentDeck.length > 0 && cardAnswered.total > 0 && (
+                <span className={'prompt-answered' + (cardAnswered.answered === cardAnswered.total ? ' is-complete' : '')} role="status">
+                  ✦ {cardAnswered.answered}/{cardAnswered.total} ont répondu{cardAnswered.answered === cardAnswered.total ? ' — tout le monde a joué !' : ''}
+                </span>
+              )}
             </button>
             <div className="card-actions">
               <button type="button" className="skip-card" onClick={() => {
@@ -2284,6 +2403,33 @@ const loadMorePosts = useCallback(async () => {
           </section>}
           </>}
           {activeIslandPage === 'memories' && <>
+          {/* UX5-WEEKLY */}
+          {(() => {
+            // Rituel hebdo (lot UX5) : carte spéciale en haut du carnet, au-dessus
+            // du fil. Le paquet est le mélange des paquets classiques + profonds
+            // (jamais Spicy) ; la question est la même pour tout le groupe cette
+            // semaine-là, et le moment fort vient de la semaine écoulée. Rien
+            // n'est obligatoire : on peut jouer la carte ou simplement passer.
+            const weeklyPool = (['question', 'dilemma', 'vote', 'photo'] as const).flatMap(kind => [...decks[kind], ...deepDecks[kind]].map(text => ({ text, kind })));
+            const weeklyPick = weeklyQuestion(weeklyPool);
+            const weeklyHighlight = highlightOfWeek(roomData.posts, roomData.reactions || []);
+            if (!weeklyPick) return null;
+            const weeklyKindLabel = categories.find(item => item.id === weeklyPick.entry.kind)?.label || 'Question';
+            return <section className="weekly-ritual" aria-label="Rituel hebdomadaire">
+              <div className="weekly-head"><span className="event-label">RITUEL HEBDO · SEMAINE {String(weeklyPick.week).padStart(2, '0')}</span><strong>{formatWeekRange(weeklyPick.year, weeklyPick.week)}</strong></div>
+              <span className="weekly-tag">✦ QUESTION DE LA SEMAINE · {weeklyKindLabel.toUpperCase()}</span>
+              <h3>{weeklyPick.entry.text}</h3>
+              <p>La même pour tout le groupe, toute la semaine. Rien d’obligatoire : joue-la, passe-la, ou reviens plus tard.</p>
+              <button type="button" className="primary-button weekly-play" onClick={() => { const deck = shuffleForGroup([...decks[weeklyPick.entry.kind], ...deepDecks[weeklyPick.entry.kind]], roomData.room.id, weeklyPick.entry.kind + 'mix'); const index = deck.indexOf(weeklyPick.entry.text); setSpecialCard(null); setEventMode(false); setKind(weeklyPick.entry.kind); setIntensity('mix'); setDeckIndex(index >= 0 ? index : 0); setAnswer(''); setSelectedVote(''); setRevealPrompt(true); setActiveIslandPage('play'); if (soundEnabled) playSound('unlock'); window.setTimeout(() => document.getElementById('game-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120); }}>JOUER CETTE QUESTION ✦</button>
+              {weeklyHighlight ? <div className="weekly-highlight">
+                <span className="weekly-tag">★ MOMENT FORT DE LA SEMAINE DERNIÈRE</span>
+                <p className="weekly-highlight-meta">{weeklyHighlight.post.name} · {new Date(weeklyHighlight.post.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} · ♥ {weeklyHighlight.reactionCount} réaction{weeklyHighlight.reactionCount === 1 ? '' : 's'}</p>
+                <p className="weekly-highlight-prompt">{weeklyHighlight.post.prompt}</p>
+                <p className="weekly-highlight-answer">{weeklyHighlight.post.answer}</p>
+                <button type="button" className="weekly-highlight-link" onClick={() => document.getElementById('feed-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Revoir dans le carnet ↓</button>
+              </div> : <p className="weekly-highlight-empty">Semaine dernière : aucun moment partagé — rien à couronner cette fois.</p>}
+            </section>;
+          })()}
           <section className="feed-section island-place island-archive" id="feed-section">
             <div className="section-title">
               <div>
@@ -2326,6 +2472,8 @@ const loadMorePosts = useCallback(async () => {
                     <div className="feed-card-top">
                       <span className="feed-author">{post.name}</span>
                       {Date.now() - post.createdAt < 45000 && <span className="feed-fresh-badge">✦ À L’INSTANT</span>}
+                      {/* UX1-NEWS */}
+                      {newsSinceOpen?.newPostIds.includes(post.id) && <span className="whats-new-pill">Nouveau</span>}
                       <span className="feed-kind">
                         {categories.find(item => item.id === post.kind)
                           ?.label || 'Réponse'}
@@ -2522,7 +2670,7 @@ const loadMorePosts = useCallback(async () => {
             <div className="eyebrow">RACCOURCIS</div>
             <h2>Où veux-tu aller ?</h2>
             <p>Ce menu sert uniquement à naviguer. Tes salons et ton profil restent accessibles ailleurs.</p>
-            <div className="activity-actions"><button type="button" onClick={() => { setShowActivity(false); window.setTimeout(() => document.getElementById('club-rooms')?.scrollIntoView({behavior:'smooth',block:'start'}), 120); }}>✦ Mes salons · {rooms.length}</button><button type="button" onClick={() => { setShowActivity(false); setShowGuide(true); }}>♧ Grimoire · comprendre le jeu</button><button type="button" onClick={() => { setShowActivity(false); setShowCreate(true); setShowJoin(false); window.setTimeout(() => document.querySelector('.club-form')?.scrollIntoView({behavior:'smooth',block:'center'}), 120); }}>＋ Créer un salon</button><button type="button" onClick={() => { setShowActivity(false); setShowJoin(true); setShowCreate(false); window.setTimeout(() => document.querySelector('.club-form')?.scrollIntoView({behavior:'smooth',block:'center'}), 120); }}>↗ Rejoindre avec un code</button></div>
+            <div className="activity-actions"><button type="button" onClick={() => { setShowActivity(false); window.setTimeout(() => document.getElementById('club-rooms')?.scrollIntoView({behavior:'smooth',block:'start'}), 120); }}>✦ Mes salons · {rooms.length}</button><button type="button" onClick={() => { setShowActivity(false); setShowGuide(true); }}>♧ Grimoire · comprendre le jeu</button><button type="button" onClick={() => { setShowActivity(false); setShowCreate(true); setShowJoin(false); window.setTimeout(() => document.querySelector('.club-form')?.scrollIntoView({behavior:'smooth',block:'center'}), 120); }}>＋ Créer un salon</button><button type="button" onClick={() => { setShowActivity(false); setShowJoin(true); setShowCreate(false); window.setTimeout(() => document.querySelector('.club-form')?.scrollIntoView({behavior:'smooth',block:'center'}), 120); }}>↗ Rejoindre avec un code</button>{/* UX3-INSTALL */}{canInstall && <button type="button" onClick={() => { setShowActivity(false); void promptInstall(); }}>⬇ Installer l’appli</button>}</div>
           </section>
         </div>
       )}
