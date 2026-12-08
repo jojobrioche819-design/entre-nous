@@ -95,6 +95,7 @@ export async function handleRooms(request: Request, env: Env, path: string, meth
       if (!remaining) {
         await env.DB.prepare("DELETE FROM rooms WHERE id = ?").bind(roomId).run();
         await env.DB.prepare("DELETE FROM app_records WHERE room_id = ?").bind(roomId).run();
+        await env.DB.prepare("DELETE FROM room_custom_questions WHERE room_id = ?").bind(roomId).run();
         await env.DB.prepare("DELETE FROM invites WHERE room_id = ?").bind(roomId).run();
       } else if (room && room.ownerId === user.id) {
         await env.DB.prepare("UPDATE rooms SET owner_id = ? WHERE id = ?").bind(remaining.userId, roomId).run();
@@ -123,6 +124,7 @@ export async function handleRooms(request: Request, env: Env, path: string, meth
     await env.DB.prepare("DELETE FROM rooms WHERE id = ?").bind(roomId).run();
     await env.DB.prepare("DELETE FROM room_members WHERE room_id = ?").bind(roomId).run();
     await env.DB.prepare("DELETE FROM app_records WHERE room_id = ?").bind(roomId).run();
+    await env.DB.prepare("DELETE FROM room_custom_questions WHERE room_id = ?").bind(roomId).run();
     await env.DB.prepare("DELETE FROM invites WHERE room_id = ?").bind(roomId).run();
     return json({ ok: true });
   }

@@ -1,6 +1,6 @@
 import type { Env } from "../types.ts";
 import { body, json } from "../http.ts";
-import { currentUser, getRecord, isRoomMember, listRecords, removeRecord, saveRecord } from "../db.ts";
+import { currentUser, ensureCustomQuestionsMigration, getRecord, isRoomMember, listRecords, removeRecord, saveRecord } from "../db.ts";
 
 // Publications et interactions du salon : tour de parole, publications, réactions, commentaires,
 // collections (liens, lettres scellées, musée, chuchotements), missions secrètes et duo, votes de groupe, photos.
@@ -134,7 +134,12 @@ export async function handleSocial(request: Request, env: Env, path: string, met
           if (postId) {
             const post = await getRecord<any>(env, "room_posts", postId);
             if (!post || post.roomId !== roomId) return json({ error: "museum_source_not_found" }, 404);
-            record = { id: crypto.randomUUID(), roomId, userId: user.id, name: me?.name || user.name, kind: post.kind, title: post.prompt, text: post.answer, sourcePostId: post.id, createdAt: now };
+            // Une photo conservée garde sa référence (lot A2) : sans elle, le
+            // musée ne pouvait afficher l'image que si la publication source
+            // était encore dans la page chargée, et affichait sinon un texte
+            // de repli trompeur (« Photo partagée… ») au lieu de la photo.
+            const photoPath = String(post.answer || "").startsWith("PHOTO:") ? String(post.answer).slice(6) : undefined;
+            record = { id: crypto.randomUUID(), roomId, userId: user.id, name: me?.name || user.name, kind: post.kind, title: post.prompt, text: post.answer, sourcePostId: post.id, ...(photoPath ? { photoPath } : {}), createdAt: now };
           } else {
             if (text.length < 3 || text.length > 500) return json({ error: "museum_note_invalid" }, 400);
             record = { id: crypto.randomUUID(), roomId, userId: user.id, name: me?.name || user.name, kind: "note", title: "Une note à garder", text, createdAt: now };
@@ -156,6 +161,42 @@ export async function handleSocial(request: Request, env: Env, path: string, met
       if (!memory || memory.roomId !== roomId) return json({ error: "museum_memory_not_found" }, 404);
       if (memory.userId !== user.id) return json({ error: "museum_owner_only" }, 403);
       await removeRecord(env, "room_memories", memory.id);
+      return json({ ok: true });
+    }
+  }
+  // Paquet « Notre groupe » (lot G) : questions personnalisées écrites par les
+  // membres du salon, stockées en base (table room_custom_questions). Le texte
+  // est un modèle : les emplacements {prénom} sont remplis à l'exécution côté
+  // client avec les pseudos des membres du salon — aucun prénom n'est stocké
+  // en dur. Suppression par l'auteur de la question ou par le propriétaire
+  // du salon (modération).
+  const customQuestionsRoute = path.match(/^\/api\/rooms\/([^/]+)\/custom-questions(?:\/([^/]+))?$/);
+  if (customQuestionsRoute) {
+    const user = await currentUser(request, env);
+    if (!user) return json({ error: "authentication_required" }, 401);
+    const roomId = decodeURIComponent(customQuestionsRoute[1]);
+    if (!await isRoomMember(env, roomId, user.id)) return json({ error: "room_access_denied" }, 403);
+    await ensureCustomQuestionsMigration(env);
+    const questionId = customQuestionsRoute[2] ? decodeURIComponent(customQuestionsRoute[2]) : null;
+    if (method === "GET" && !questionId) {
+      const rows = await env.DB.prepare("SELECT id, room_id AS roomId, author_id AS authorId, author_name AS authorName, text, created_at AS createdAt FROM room_custom_questions WHERE room_id = ? ORDER BY created_at").bind(roomId).all<{ id: string; roomId: string; authorId: string; authorName: string; text: string; createdAt: number }>();
+      return json({ questions: rows.results || [] });
+    }
+    if (method === "POST" && !questionId) {
+      const input = await body(request);
+      const text = String(input.text || "").trim();
+      if (text.length < 3 || text.length > 240) return json({ error: "custom_question_invalid" }, 400);
+      const me = await env.DB.prepare("SELECT name FROM room_members WHERE room_id = ? AND user_id = ?").bind(roomId, user.id).first<{ name: string }>();
+      const question = { id: crypto.randomUUID(), roomId, authorId: user.id, authorName: me?.name || user.name, text, createdAt: Date.now() };
+      await env.DB.prepare("INSERT INTO room_custom_questions (id, room_id, author_id, author_name, text, created_at) VALUES (?,?,?,?,?,?)").bind(question.id, roomId, question.authorId, question.authorName, question.text, question.createdAt).run();
+      return json({ question }, 201);
+    }
+    if (method === "DELETE" && questionId) {
+      const row = await env.DB.prepare("SELECT id, room_id AS roomId, author_id AS authorId FROM room_custom_questions WHERE id = ? AND room_id = ?").bind(questionId, roomId).first<{ id: string; roomId: string; authorId: string }>();
+      if (!row) return json({ error: "custom_question_not_found" }, 404);
+      const room = await env.DB.prepare("SELECT owner_id AS ownerId FROM rooms WHERE id = ?").bind(roomId).first<{ ownerId: string }>();
+      if (row.authorId !== user.id && room?.ownerId !== user.id) return json({ error: "custom_question_delete_denied" }, 403);
+      await env.DB.prepare("DELETE FROM room_custom_questions WHERE id = ?").bind(questionId).run();
       return json({ ok: true });
     }
   }
