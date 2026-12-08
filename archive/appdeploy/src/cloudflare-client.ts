@@ -76,11 +76,11 @@ export const auth = {
 };
 
 export async function deleteAccount(): Promise<void> {   await api.delete('/api/auth/account');   localStorage.removeItem(TOKEN_KEY);   window.location.reload(); }  export const invitesClient = {
-  buildJoinUrl(code: string, options?: { path?: string }): string {
-    const url = new URL(window.location.href);
-    url.search = '';
-    url.hash = (options?.path || '#/join') + '?appdeploy_invite=' + encodeURIComponent(code);
-    return url.toString();
+  // Lien d'invitation direct : https://…/?invite=CODE (lot D1).
+  // L'ancien format #/join?appdeploy_invite=CODE reste lisible par
+  // getPendingCode ci-dessous, pour les liens déjà partagés.
+  buildJoinUrl(code: string): string {
+    return buildJoinUrl(code);
   },
   clearPendingCode(): void {
     clearPendingCode();
@@ -106,10 +106,11 @@ export function clearPendingCode() {
   window.history.replaceState({}, '', url.toString());
 }
 
+// Lien d'invitation direct (lot D1) : le code voyage en paramètre de
+// requête, sans hash — copiable tel quel dans n'importe quel message.
 export function buildJoinUrl(code: string) {
-  const url = new URL(window.location.href);
-  url.search = '';
-  url.hash = '/join?invite=' + encodeURIComponent(code);
+  const url = new URL(window.location.origin + window.location.pathname);
+  url.searchParams.set('invite', code);
   return url.toString();
 }
 

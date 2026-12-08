@@ -30,6 +30,9 @@ import {
 import { LockKeyhole } from 'lucide-react';
 import Grimoire from './Grimoire';
 import { islandGrowthLevel as calcIslandGrowthLevel, momentsToNextLevel } from './island';
+import { progressionStages, unlockedStageIds, nextLockedStage } from './progression';
+import { buildCustomDeck } from './custom-questions';
+import type { CustomQuestion } from './custom-questions';
 
 type Room = { id: string; title: string; ownerId: string; createdAt: number; memberCount?: number; interactionCount?: number };
 type Post = {
@@ -114,6 +117,13 @@ const decks: Record<string, string[]> = {
     'Quelle est la chose la plus spontanée que tu aies faite ?',
     'À quel moment te sens-tu vraiment toi-même ?',
     'Quel rêve as-tu un peu peur de dire à voix haute ?',
+    'Quel green flag te fait craquer ?',
+    'As-tu déjà eu un crush sur quelqu’un malgré le fait que c’était une mauvaise idée ?',
+    'Tu craques pour une voix, un regard, un humour ou une attention ?',
+    'Quelle est ta plus grande faiblesse quand tu flirtes ?',
+    'Quel type de personne te plaît même si ce n’est pas ton meilleur choix ?',
+    'As-tu déjà envoyé un message juste pour provoquer une réaction ?',
+    'Tension qui dure des semaines ou aveu direct ?',
   ],
   dilemma: [
     'Tu peux connaître la vérité sur une personne ici, mais elle saura que tu as demandé. Tu le fais ?',
@@ -121,6 +131,12 @@ const decks: Record<string, string[]> = {
     'Tu préfères entendre ce que les gens pensent vraiment de toi ou ne jamais le savoir ?',
     'Tu peux revivre un seul jour de ta vie ou découvrir une journée de ton futur. Tu choisis quoi ?',
     'Dire toujours la vérité ou ne plus jamais pouvoir expliquer tes choix ?',
+    'Montrer ton dernier DM à tes amis ou raconter ton dernier crush caché ?',
+    'Flirt pendant 30 secondes ou avoue une attirance passée ?',
+    'Pose une question flirt à quelqu’un ici (passer est permis).',
+    'Connaître les intentions de ton crush ou garder le mystère ?',
+    'Date parfait sans étincelle ou étincelle incroyable et date chaotique ?',
+    'Révéler ton type ou le dernier compliment qui t’a fait rougir ?',
   ],
   vote: [
     'Qui serait capable de partir en voyage sur un coup de tête ?',
@@ -128,26 +144,43 @@ const decks: Record<string, string[]> = {
     'Qui survivrait le plus longtemps sur une île déserte ?',
     'Qui pourrait devenir célèbre sans le vouloir ?',
     'Qui est le plus susceptible de rire au pire moment ?',
+    'Qui séduit sans s’en rendre compte ?',
+    'Qui serait le meilleur flirt par messages ?',
+    'Avec qui ferait-on le meilleur date improvisé ?',
+    'Qui rougit le plus facilement quand on le complimente ?',
+    'Qui pourrait avoir un crush secret dans cette pièce ?',
+    'Qui ferait le premier pas ?',
+    'Qui a l’énergie d’un personnage de comédie romantique ?',
+    'Qui ferait un grand changement de vie sans prévenir ?',
+    'Qui a un talent que personne ne soupçonne ?',
   ],
   photo: [
     'Photographie un objet qui raconte une anecdote sur toi.',
     'Prends une photo qui représente ton humeur actuelle.',
     'Montre en photo un endroit où tu te sens bien.',
     'Fais une photo avec la couleur qui te représente le mieux.',
+    'Selfie avec ton expression quand tu reçois un message de ton crush.',
+    'Photographie un détail qui représente ton style de date idéal.',
+    'Portrait façon affiche de film romantique, solo ou avec volontaires.',
+    'Reconstitue en photo une scène de flirt gênante imaginable.',
   ],
 };
 
 const deepDecks: Record<string, string[]> = {
- question:['Quelle blessure caches-tu derrière une qualité que les autres admirent ?','Quand as-tu eu besoin d’aide sans oser la demander ?','Quelle version de toi essaies-tu de laisser derrière toi ?','Quel compliment aimerais-tu recevoir et que tu n’entends jamais ?','De quoi as-tu peur qu’on se rende compte à ton sujet ?','Quand t’es-tu senti·e vraiment choisi·e ?','Quel pardon n’as-tu jamais réussi à demander ou à donner ?','Qu’est-ce qui te manque, même si tu prétends que non ?','Quelle personne a changé ta vision du monde sans le savoir ?','Que dirais-tu à ton toi de 15 ans ?','Qu’aimerais-tu que tes amis remarquent sans avoir à le demander ?','Quel rôle joues-tu dans un groupe et est-ce celui que tu veux ?'],
- dilemma:['Réparer une relation par une vérité douloureuse ou garder la paix avec un mensonge ?','Être aimé·e pour une version fausse de toi ou moins aimé·e mais compris·e ?','Une dernière soirée avec une personne perdue ou une première soirée avec ton futur toi ?','Lire un message jamais envoyé par quelqu’un ici ou écrire le tien sans le reprendre ?','Savoir exactement quand une relation prendra fin ou ne jamais connaître sa fin ?','Effacer un regret et le souvenir de la personne qui t’a appris quelque chose ?','Une excuse sincère dix ans trop tard ou aucune excuse mais une vraie réparation ?','Qui mérite une seconde chance : quelqu’un qui t’a blessé·e ou toi-même ?','Dire ce que tu ressens à la personne concernée ce soir ou garder ça pour toi ?','Être confronté·e à tes angles morts ou continuer à ne pas les voir ?'],
- vote:['Qui donne l’impression d’aller bien même quand ça ne va pas ?','Qui ferait un grand changement de vie sans prévenir ?','Avec qui pourrais-tu parler jusqu’au lever du soleil ?','Qui semble avoir une histoire que tu aimerais connaître ?','Qui sait écouter sans essayer de réparer ?','Qui a un talent que personne ne soupçonne ?','Qui est difficile à cerner, dans le bon sens ?','Qui t’a inspiré·e sans le savoir ?'],
+ question:['Quelle blessure caches-tu derrière une qualité que les autres admirent ?','Quand as-tu eu besoin d’aide sans oser la demander ?','Quelle version de toi essaies-tu de laisser derrière toi ?','Quel compliment aimerais-tu recevoir et que tu n’entends jamais ?','De quoi as-tu peur qu’on se rende compte à ton sujet ?','Quand t’es-tu senti·e vraiment choisi·e ?','Quel pardon n’as-tu jamais réussi à demander ou à donner ?','Qu’est-ce qui te manque, même si tu prétends que non ?','Quelle personne a changé ta vision du monde sans le savoir ?','Que dirais-tu à ton toi de 15 ans ?','Qu’aimerais-tu que tes amis remarquent sans avoir à le demander ?','Quel rôle joues-tu dans un groupe et est-ce celui que tu veux ?','Quel message as-tu écrit, relu dix fois puis jamais envoyé ?','Quel red flag reconnais-tu chez toi ?'],
+ dilemma:['Réparer une relation par une vérité douloureuse ou garder la paix avec un mensonge ?','Être aimé·e pour une version fausse de toi ou moins aimé·e mais compris·e ?','Une dernière soirée avec une personne perdue ou une première soirée avec ton futur toi ?','Lire un message jamais envoyé par quelqu’un ici ou écrire le tien sans le reprendre ?','Savoir exactement quand une relation prendra fin ou ne jamais connaître sa fin ?','Effacer un regret et le souvenir de la personne qui t’a appris quelque chose ?','Une excuse sincère dix ans trop tard ou aucune excuse mais une vraie réparation ?','Qui mérite une seconde chance : quelqu’un qui t’a blessé·e ou toi-même ?','Dire ce que tu ressens à la personne concernée ce soir ou garder ça pour toi ?','Être confronté·e à tes angles morts ou continuer à ne pas les voir ?','Ghosting sans explication ou vérité brutalement honnête ?'],
+ vote:['Qui donne l’impression d’aller bien même quand ça ne va pas ?','Avec qui pourrais-tu parler jusqu’au lever du soleil ?','Qui semble avoir une histoire que tu aimerais connaître ?','Qui sait écouter sans essayer de réparer ?','Qui est difficile à cerner, dans le bon sens ?','Qui t’a inspiré·e sans le savoir ?'],
  photo:['Photographie un objet gardé uniquement pour sa valeur sentimentale.','Montre une image d’un chapitre de vie que tu as refermé.','Photographie un détail qui te fait te sentir en sécurité.','Faites un portrait de groupe qui représente votre amitié sans poser normalement.','Photographie quelque chose que tu aimerais retrouver dans cinq ans.']
 };
+// Spicy, pour adultes uniquement : désir, cœur, sensibilité, vulnérabilité,
+// complicité — intime et audacieux, jamais pornographique explicite.
+// Chacun peut passer une carte à tout moment (bouton « Passer cette carte ») ;
+// les cartes les plus sensibles le rappellent dans leur texte.
 const spicyDecks: Record<string, string[]> = {
- question:['Quel green flag te fait craquer ?','Quel détail physique ou attitude te fait craquer immédiatement ?','As-tu déjà eu un crush sur quelqu’un malgré le fait que c’était une mauvaise idée ?','Quel message as-tu écrit, relu dix fois puis jamais envoyé ?','Quel fantasme romantique précis mais pas forcément réaliste ?','Tu craques pour une voix, un regard, un humour ou une attention ?','Quelle est ta plus grande faiblesse quand tu flirtes ?','Quel type de personne te plaît même si ce n’est pas ton meilleur choix ?','Quel geste romantique te ferait perdre tous tes moyens ?','Quel red flag reconnais-tu chez toi ?','As-tu déjà envoyé un message juste pour provoquer une réaction ?','Tension qui dure des semaines ou aveu direct ?'],
- dilemma:['Montrer ton dernier DM à tes amis ou raconter ton dernier crush caché ?','Flirt pendant 30 secondes ou avoue une attirance passée ?','Premier baiser spontané ou déclaration préparée ?','Ghosting sans explication ou vérité brutalement honnête ?','Pose une question flirt à quelqu’un ici (passer est permis).','Connaître les intentions de ton crush ou garder le mystère ?','Date parfait sans étincelle ou étincelle incroyable et date chaotique ?','Révéler ton type ou le dernier compliment qui t’a fait rougir ?','Être embrassé·e en premier ou faire le premier pas ?','Accepter une question spicy de quelqu’un ici (passer est permis) ?'],
- vote:['Qui séduit sans s’en rendre compte ?','Qui serait le meilleur flirt par messages ?','Qui a le plus de secrets romantiques ?','Avec qui ferait-on le meilleur date improvisé ?','Qui rougit le plus facilement quand on le complimente ?','Qui pourrait avoir un crush secret dans cette pièce ?','Qui ferait le premier pas ?','Qui a l’énergie d’un personnage de comédie romantique ?'],
- photo:['Selfie avec ton expression quand tu reçois un message de ton crush.','Photographie un détail qui représente ton style de date idéal.','Portrait façon affiche de film romantique, solo ou avec volontaires.','Reconstitue en photo une scène de flirt gênante imaginable.']
+ question:['Quel détail physique ou quelle attitude te fait craquer immédiatement ?','Quel fantasme romantique précis, même irréaliste, te trotte dans la tête ?','Qu’est-ce qui te fait sentir désiré·e, au-delà des mots ?','Quel geste tendre, même minuscule, te fait fondre complètement ?','Raconte un moment où tu as eu envie de quelqu’un sans oser le dire. (tu peux passer)','Qu’est-ce que tu n’oses jamais demander, même à quelqu’un de proche ?','Quelle est la chose la plus intime que tu aies déjà confiée à quelqu’un ? (tu peux passer)','Qu’est-ce qui t’attire le plus chez une personne : ce qu’elle montre, ou ce qu’elle cache ?','Quand t’es-tu senti·e le plus vulnérable face à quelqu’un qui te plaisait ?','Qu’est-ce que tu aimerais qu’on ose te dire, un soir, en tête-à-tête ?'],
+ dilemma:['Premier baiser spontané ou déclaration préparée ?','Tout avouer à quelqu’un qui te plaît, au risque de tout gâcher, ou garder le secret et le regretter ?','Une nuit à tout se dire sans se toucher, ou une nuit à tout ressentir sans un mot ?','Savoir exactement ce que l’autre désire, ou découvrir ses désirs petit à petit ?','Être désiré·e pour ton corps ou pour ton esprit — si tu ne pouvais choisir qu’un des deux ?','Révéler ton plus grand fantasme à quelqu’un ici, ou accomplir un défi intime choisi par le groupe ? (passer est permis)','Une attirance interdite assumée, ou une attirance sage qui s’éteint ?','Dire « je t’aime » trop tôt, ou ne jamais le dire assez ?'],
+ vote:['Qui a le plus de secrets romantiques ?','Qui serait le plus à l’aise pour parler de désir sans détour ?','Qui cache le mieux une attirance ?','Avec qui une conversation en tête-à-tête deviendrait vite dangereuse ?','Qui oserait le premier avouer un crush dans ce groupe ?','Qui a le regard le plus troublant quand il ou elle veut séduire ?'],
+ photo:['Photographie l’endroit où tu aimerais qu’on te murmure quelque chose à l’oreille.','Selfie : ton regard quand quelqu’un te plaît vraiment.','Photographie un détail de ta tenue, ou de toi, qui te fait te sentir désirable.','Recrée en photo une scène de tension romantique, avec un·e volontaire.']
 };
 const specialCards = [
   { label: 'TOUR DE TABLE', kind: 'question', text: 'Chacun raconte une petite victoire récente. Le groupe choisit ensuite la plus inattendue.' },
@@ -173,15 +206,6 @@ const categories = [
   { id: 'photo', label: 'Défi photo', icon: Camera },
 ];
 
-const progressionStages = [
-  { id: 'votes', at: 2, title: 'Le cercle des sous-entendus', name: 'Les votes secrets', icon: '◉', description: 'Ouvrez un scrutin privé, puis découvrez ensemble ce que le groupe pense.', tutorial: 'Une question apparaît. Chaque personne choisit en secret, puis prédit le résultat. Rien ne se révèle avant que tout le monde ait voté et prédit.', anchor: 'feature-votes' },
-  { id: 'whispers', at: 3, title: 'La boîte à murmures', name: 'Les messages anonymes', icon: '✉', description: 'Déposez un compliment, une confession ou une question sans signer.', tutorial: 'Écris un message anonyme. Les autres tentent de deviner qui l’a envoyé ; ton identité reste cachée jusqu’à la fin des suppositions.', anchor: 'feature-whispers' },
-  { id: 'museum', at: 3, title: 'Les traces du passage', name: 'Le musée des souvenirs', icon: '✧', description: 'Gardez les réponses, photos et petites phrases que vous ne voulez pas perdre.', tutorial: 'Dans le carnet, appuie sur « Garder ce moment » pour conserver une publication, ou écris une note. Le musée est partagé avec tout le salon.', anchor: 'feature-museum' },
-  { id: 'bonds', at: 4, title: 'Les mots qui restent', name: 'Le grimoire des liens', icon: '♡', description: 'Offrez à quelqu’un une qualité remarquée, un souvenir ou un merci.', tutorial: 'Choisis une personne, un type de page et écris quelques mots sincères. Les pages sont visibles par tout le cercle et dessinent peu à peu une constellation.', anchor: 'feature-grimoire' },
-  { id: 'duos', at: 5, title: 'Le hasard vous rapproche', name: 'Les missions secrètes & les duos', icon: '♧', description: 'Découvre ton rôle personnel ou laisse le hasard former un binôme.', tutorial: 'Les missions et rôles sont privés. Dans les duos, chaque partenaire reçoit la même mission et doit valider sa propre partie.', anchor: 'feature-duos' },
-  { id: 'letters', at: 6, title: 'Une enveloppe scellée', name: 'Les lettres sans signature', icon: '✉', description: 'Écris à une personne du salon sans que ton nom lui soit révélé.', tutorial: 'Choisis un destinataire et écris jusqu’à 500 caractères. Seuls toi et la personne qui reçoit la lettre peuvent la lire ; ton identité reste secrète.', anchor: 'feature-letters' },
-];
-
 
 function shuffleForGroup<T>(items: T[], groupId: string, salt: string): T[] {
   const result = [...items];
@@ -200,6 +224,26 @@ function shuffleForGroup<T>(items: T[], groupId: string, salt: string): T[] {
   return result;
 }
 
+// DA « Archipel flottant » — petite île flottante réutilisable (accueil non connecté
+// et îles lointaines d'arrière-plan de l'archipel). Même vocabulaire visuel que les
+// îles des salons (rocher, prairie, maison, lumières), en version compacte.
+// Les couleurs vivent dans index.css (.mini-island.mini-<palette>).
+type MiniIslandPalette = 'moss' | 'rose' | 'moon' | 'amber' | 'lagoon';
+function MiniIsland({ palette = 'moss' }: { palette?: MiniIslandPalette }) {
+  return (
+    <svg className={'mini-island mini-' + palette} viewBox="0 0 120 90" aria-hidden="true">
+      <ellipse cx="60" cy="74" rx="48" ry="9" className="island-shadow" />
+      <path d="M8 54Q14 32 38 30Q48 14 64 22Q82 10 92 30Q110 34 112 54Q100 70 78 72Q50 80 26 70Q10 66 8 54Z" className="island-rock" />
+      <path d="M14 52Q24 34 44 36Q54 20 66 30Q84 18 94 36Q106 38 108 52Q92 62 72 60Q48 66 30 58Q18 60 14 52Z" className="island-grass" />
+      <path d="M40 42l8-16 8 16M66 44l6-12 7 12" className="island-peaks" />
+      <path d="M52 54V42l8-8 8 8v12z" className="island-house" />
+      <path d="M55 54V46h4v8M65 54V46h4v8" className="island-windows" />
+      <path d="M26 50l-5-11 5-9 5 9zM94 52l-5-11 5-9 5 9z" className="island-trees" />
+      <g className="island-lights"><circle cx="52" cy="54" r="2" /><circle cx="80" cy="56" r="2" /><circle cx="64" cy="24" r="2" /></g>
+    </svg>
+  );
+}
+
 function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');   const [forgotEmail, setForgotEmail] = useState('');   const [forgotMessage, setForgotMessage] = useState('');   const [resetToken, setResetToken] = useState('');   const [resetPasswordValue, setResetPasswordValue] = useState('');   const [resetMessage, setResetMessage] = useState('');   const [verifyMessage, setVerifyMessage] = useState('');
@@ -215,6 +259,9 @@ function App() {
   const [joinCode, setJoinCode] = useState('');
   const [pendingInvite, setPendingInvite] = useState('');
   const [inviteStatus, setInviteStatus] = useState('');
+  const [inviteRoomId, setInviteRoomId] = useState('');
+  const [inviteRoomTitle, setInviteRoomTitle] = useState('');
+  const inviteAutoJoinRef = useRef(false);
   const [inviteUrl, setInviteUrl] = useState('');
   const [kind, setKind] = useState('question');
   const [intensity, setIntensity] = useState('mix');
@@ -273,6 +320,13 @@ const [loadingMorePosts, setLoadingMorePosts] = useState(false);
   
   const [secretMission, setSecretMission] = useState<SecretMission | null>(null);
   const [missionBusy, setMissionBusy] = useState(false);
+  // Paquet « Notre groupe » (lot G) : questions modèles écrites par les membres
+  // du salon, stockées en base ; les emplacements {prénom} sont remplis à
+  // l'exécution par buildCustomDeck avec les pseudos des membres du salon.
+  const [customQuestions, setCustomQuestions] = useState<CustomQuestion[]>([]);
+  const [customQuestionDraft, setCustomQuestionDraft] = useState('');
+  const [customBusy, setCustomBusy] = useState(false);
+  const [customQuestionDeleteBusyId, setCustomQuestionDeleteBusyId] = useState('');
   const [secretRole, setSecretRole] = useState<SecretRole | null>(null);
   const [roleBusy, setRoleBusy] = useState(false);
   const [groupVote, setGroupVote] = useState<GroupVote | null>(null);
@@ -297,10 +351,21 @@ const [loadingMorePosts, setLoadingMorePosts] = useState(false);
   const groupCategories = roomData
     ? shuffleForGroup(categories, roomData.room.id, 'categories')
     : categories;
-  const currentDeck = roomData
-    ? shuffleForGroup([...decks[kind], ...(intensity === 'mix' ? deepDecks[kind] : intensity === 'deep' ? deepDecks[kind] : spicyDecks[kind])], roomData.room.id, kind + intensity)
-    : decks[kind];
-  const currentPrompt = eventMode ? eventCards[eventStep].text : specialCard ? specialCard.text : currentDeck[deckIndex % currentDeck.length];
+  // Composition des paquets par intensité (lot G) : Mélange combine les cartes
+  // classiques et profondes, À cœur ouvert ne tire que des cartes profondes,
+  // Spicy ne tire que des cartes intimes. Avant, Mélange et À cœur ouvert
+  // donnaient exactement le même paquet (deux boutons pour un seul contenu).
+  // Le paquet « Notre groupe » ignore l'intensité : ce sont les questions
+  // écrites par le salon, avec {prénom} rempli à l'exécution par les pseudos
+  // des membres (voir custom-questions.ts) — il n'apparaît que s'il contient
+  // au moins une question.
+  const customDeck = roomData ? buildCustomDeck(customQuestions, roomData.members, roomData.room.id, user?.userId) : [];
+  const currentDeck = kind === 'custom'
+    ? customDeck
+    : roomData
+      ? shuffleForGroup(intensity === 'mix' ? [...decks[kind], ...deepDecks[kind]] : intensity === 'deep' ? [...deepDecks[kind]] : [...spicyDecks[kind]], roomData.room.id, kind + intensity)
+      : decks[kind];
+  const currentPrompt = eventMode ? eventCards[eventStep].text : specialCard ? specialCard.text : currentDeck.length ? currentDeck[deckIndex % currentDeck.length] : 'Ajoutez une première question à ce paquet pour pouvoir jouer.';
   const latestVotePost = roomData?.posts.filter(post => post.kind === 'vote').slice(-1)[0] || null;
   const voteTallies = latestVotePost
     ? (roomData?.posts || []).filter(post => post.kind === 'vote' && post.prompt === latestVotePost.prompt).reduce((counts, post) => {
@@ -313,10 +378,11 @@ const [loadingMorePosts, setLoadingMorePosts] = useState(false);
   const answeredCount = roomData?.posts.length || 0;
   const islandGrowthLevel = calcIslandGrowthLevel(answeredCount);
   const islandGrowthNames = ['Île en éveil', 'Premières pousses', 'Jardin vivant', 'Village habité', 'Terre lumineuse', 'Archipel fleuri', 'Sanctuaire du cercle'];
-  const personalMoments = roomData?.posts.filter(post => post.userId === user?.userId).length || 0;
-  const unlockedFeatures = progressionStages.filter(stage => personalMoments >= stage.at).map(stage => stage.id);
+  // Progression COLLECTIVE (lot B) : les déblocages se basent sur les moments
+  // du groupe entier (answeredCount), pas sur les publications de l'utilisateur.
+  const unlockedFeatures = unlockedStageIds(answeredCount, progressionStages);
   const currentTutorial = progressionStages.find(stage => stage.id === tutorialFeature) || null;
-  const nextDiscovery = progressionStages.find(stage => personalMoments < stage.at);
+  const nextDiscovery = nextLockedStage(answeredCount, progressionStages);
   const postKinds = roomData?.posts.reduce((counts, post) => {
     counts[post.kind] = (counts[post.kind] || 0) + 1;
     return counts;
@@ -340,13 +406,23 @@ const [loadingMorePosts, setLoadingMorePosts] = useState(false);
   const loadRoomRef = useRef<(id: string, opts?: { postsOffset?: number; poll?: boolean }) => Promise<void>>(async () => {});
   const loadRoomRequestRef = useRef(0);
 const roomDataRef = useRef<RoomData | null>(null);
+  const archipelagoRef = useRef<HTMLDivElement | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
-  const ambienceGainRef = useRef<GainNode | null>(null);
   const effectsGainRef = useRef<GainNode | null>(null);
-  const ambienceNodesRef = useRef<OscillatorNode[]>([]);
-  const ambienceTimerRef = useRef<number | null>(null);
   const lastSoundAtRef = useRef(0);
+  // Musique d'ambiance : vraie piste audio en boucle (lot C2).
+  // L'ancienne nappe WebAudio (« Brise du soir ») a été retirée : le
+  // contexte AudioContext ne sert plus qu'aux effets sonores.
+  const musicRef = useRef<HTMLAudioElement | null>(null);
+  const musicStartedRef = useRef(false);
+  const musicFadeRef = useRef<number | null>(null);
+  // Miroirs des réglages, lus par les gestionnaires du premier geste
+  // (effet à dépendances vides : la fermeture initiale serait périmée).
+  const soundEnabledRef = useRef(soundEnabled);
+  const ambienceVolumeRef = useRef(ambienceVolume);
+  soundEnabledRef.current = soundEnabled;
+  ambienceVolumeRef.current = ambienceVolume;
 
   function ensureAudio() {
     const AudioContextClass = window.AudioContext;
@@ -363,99 +439,74 @@ const roomDataRef = useRef<RoomData | null>(null);
     return context;
   }
 
-  function startAmbience() {
-    try {
-      const context = ensureAudio();
-      if (!context || ambienceNodesRef.current.length) return;
+  // Musique d'ambiance : vraie piste audio en boucle (lot C2).
+  // « Soft Lo-Fi Loop » — IvyIvy Studio, licence IvyIvy Free Music
+  // (usage libre, y c. commercial, sans attribution obligatoire).
+  // Fichier : public/audio/ambiance.mp3, retravaillé en boucle
+  // parfaite (crossfade ffmpeg, voir lots/c2/LOT-REPORT.md).
+  const MUSIC_SRC = import.meta.env.BASE_URL + 'audio/ambiance.mp3';
 
-      // Nouvelle ambiance « Brise du soir » : nappe douce et simple,
-      // accords lents et chauds, respiration douce et notes rares.
-      const bus = context.createGain();
-      bus.gain.setValueAtTime(0.0001, context.currentTime);
-      bus.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.7 * ambienceVolume / 100), context.currentTime + 2.8);
-      bus.connect(masterGainRef.current || context.destination);
-      ambienceGainRef.current = bus;
-
-      const filter = context.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 1250;
-      filter.Q.value = 0.45;
-
-      const dry = context.createGain();
-      dry.gain.value = 0.76;
-      dry.connect(bus);
-      filter.connect(dry);
-
-      // Respiration lente : un LFO très doux module le gain du bus.
-      const breath = context.createOscillator();
-      breath.type = 'sine';
-      breath.frequency.value = 0.07;
-      const breathDepth = context.createGain();
-      breathDepth.gain.value = 0.1;
-      breath.connect(breathDepth);
-      breathDepth.connect(bus.gain);
-      breath.start();
-      ambienceNodesRef.current.push(breath);
-      
-      const chords = [
-        [130.81, 164.81, 196.0],
-        [110.0, 164.81, 220.0],
-        [146.83, 196.0, 246.94],
-        [98.0, 146.83, 220.0],
-      ];
-      const voices = chords[0];
-      const voiceLevels = [0.16, 0.12, 0.09];
-
-      voices.forEach((frequency, index) => {
-        const oscillator = context.createOscillator();
-        const tone = context.createGain();
-        oscillator.type = index === 2 ? 'triangle' : 'sine';
-        oscillator.frequency.value = frequency;
-        oscillator.detune.value = index % 2 === 0 ? -3 : 3;
-        tone.gain.value = voiceLevels[index];
-        oscillator.connect(tone);
-        tone.connect(filter);
-        oscillator.start();
-        ambienceNodesRef.current.push(oscillator);
-      });
-
-      const chimeNotes = [523.25, 659.25, 587.33, 440];
-      let progressionIndex = 0;
-      const playChime = (frequency: number) => {
-        const start = context.currentTime + 0.35;
-        const chime = context.createOscillator();
-        const envelope = context.createGain();
-        chime.type = 'sine';
-        chime.frequency.setValueAtTime(frequency, start);
-        envelope.gain.setValueAtTime(0.0001, start);
-        envelope.gain.exponentialRampToValueAtTime(0.045, start + 1.1);
-        envelope.gain.exponentialRampToValueAtTime(0.0001, start + 6.8);
-        chime.connect(envelope);
-        envelope.connect(filter);
-        chime.start(start);
-        chime.stop(start + 7);
-      };
-
-      playChime(chimeNotes[0]);
-      ambienceTimerRef.current = window.setInterval(() => {
-        progressionIndex = (progressionIndex + 1) % chords.length;
-        const nextChord = chords[progressionIndex];
-        const now = context.currentTime;
-        ambienceNodesRef.current.forEach((oscillator, index) => {
-          if (index > 0) oscillator.frequency.setTargetAtTime(nextChord[index - 1], now, 3);
-        });
-        if (progressionIndex % 2 === 0) playChime(chimeNotes[progressionIndex]);
-      }, 12000);
-    } catch {
-      // L'ambiance reste facultative selon les capacités du navigateur.
+  function setMusicVolume(target: number, fadeMs = 0) {
+    const audio = musicRef.current;
+    if (!audio) return;
+    if (musicFadeRef.current !== null) {
+      window.clearInterval(musicFadeRef.current);
+      musicFadeRef.current = null;
     }
+    if (fadeMs <= 0) {
+      audio.volume = target;
+      return;
+    }
+    const start = audio.volume;
+    const startedAt = Date.now();
+    musicFadeRef.current = window.setInterval(() => {
+      const progress = Math.min(1, (Date.now() - startedAt) / fadeMs);
+      audio.volume = start + (target - start) * progress;
+      if (progress >= 1 && musicFadeRef.current !== null) {
+        window.clearInterval(musicFadeRef.current);
+        musicFadeRef.current = null;
+      }
+    }, 50);
   }
 
+  function pauseMusic() {
+    if (musicFadeRef.current !== null) {
+      window.clearInterval(musicFadeRef.current);
+      musicFadeRef.current = null;
+    }
+    musicRef.current?.pause();
+  }
+
+  function startMusic() {
+    const audio = musicRef.current;
+    if (!audio || !soundEnabledRef.current) return;
+    if (!audio.paused) return;
+    audio.volume = 0;
+    const playPromise = audio.play();
+    if (playPromise) playPromise.catch(() => {
+      // Lecture bloquée par le navigateur : un prochain geste relancera.
+    });
+    setMusicVolume(ambienceVolumeRef.current / 100, 1500);
+    musicStartedRef.current = true;
+  }
+
+  function syncMusic() {
+    const audio = musicRef.current;
+    if (!audio) return;
+    if (!soundEnabledRef.current || ambienceVolumeRef.current === 0 || !musicStartedRef.current) {
+      pauseMusic();
+      return;
+    }
+    setMusicVolume(ambienceVolumeRef.current / 100, 120);
+    if (audio.paused) {
+      const playPromise = audio.play();
+      if (playPromise) playPromise.catch(() => {});
+    }
+  }
   function playSound(kind: 'tap' | 'reveal' | 'success' | 'unlock') {
     try {
       const context = ensureAudio();
       if (!context) return;
-      startAmbience();
       lastSoundAtRef.current = Date.now();
 
       if (!effectsGainRef.current) {
@@ -499,12 +550,9 @@ const roomDataRef = useRef<RoomData | null>(null);
   function changeAmbienceVolume(value: number) {
     const next = Math.max(0, Math.min(100, value));
     setAmbienceVolume(next);
+    ambienceVolumeRef.current = next;
     localStorage.setItem('en-volume', String(next));
-    const context = ensureAudio();
-    if (context) {
-      startAmbience();
-      if (ambienceGainRef.current) ambienceGainRef.current.gain.setTargetAtTime(next / 100 * 0.7, context.currentTime, 0.12);
-    }
+    syncMusic();
   }
 
   function changeEffectVolume(value: number) {
@@ -527,18 +575,54 @@ const roomDataRef = useRef<RoomData | null>(null);
   function toggleSound() {
     const next = !soundEnabled;
     setSoundEnabled(next);
+    soundEnabledRef.current = next;
     localStorage.setItem('en-sound', next ? 'on' : 'off');
     const context = ensureAudio();
-    if (context) {
-      startAmbience();
-      if (masterGainRef.current) masterGainRef.current.gain.setTargetAtTime(next ? 1 : 0, context.currentTime, 0.08);
+    if (context && masterGainRef.current) masterGainRef.current.gain.setTargetAtTime(next ? 1 : 0, context.currentTime, 0.08);
+    if (next) {
+      startMusic();
+      playSound('success');
+    } else {
+      pauseMusic();
     }
-    if (next) playSound('success');
   }
+
+  // DA « Archipel flottant » — parallaxe légère de la carte de l'archipel.
+  // Écrit directement des variables CSS sur le conteneur (aucun re-render React),
+  // uniquement à la souris (pointer:fine) et jamais en mouvement réduit.
+  const handleArchipelagoParallax = (event: React.MouseEvent<HTMLDivElement>) => {
+    const el = archipelagoRef.current;
+    if (!el) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!window.matchMedia('(pointer: fine)').matches) return;
+    const rect = el.getBoundingClientRect();
+    const px = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
+    const py = ((event.clientY - rect.top) / rect.height - 0.5) * 2;
+    el.style.setProperty('--px', px.toFixed(3));
+    el.style.setProperty('--py', py.toFixed(3));
+  };
+  const resetArchipelagoParallax = () => {
+    const el = archipelagoRef.current;
+    if (!el) return;
+    el.style.setProperty('--px', '0');
+    el.style.setProperty('--py', '0');
+  };
+
+  // DA — depuis l'accueil non connecté, chaque île visible est un raccourci
+  // vers une action réelle : créer un compte ou se connecter, puis le formulaire.
+  const goAuth = (mode: 'login' | 'register') => {
+    setAuthMode(mode);
+    window.setTimeout(() => {
+      document.querySelector('.auth-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      (document.querySelector('.auth-form input[type="email"]') as HTMLInputElement | null)?.focus({ preventScroll: true });
+    }, 60);
+  };
 
   const loadRooms = useCallback(async () => {
     const response = await api.get('/api/rooms');
-    setRooms(response.data.rooms || []);
+    const list = (response.data.rooms || []) as Room[];
+    setRooms(list);
+    return list;
   }, []);
 
   const loadRoom = useCallback(async (id: string, opts?: { postsOffset?: number; poll?: boolean }) => {
@@ -570,7 +654,7 @@ const roomDataRef = useRef<RoomData | null>(null);
   }
     setRoomData(loadedRoom);
     setActiveRoomId(id);
-const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperResult, duoResult] = await Promise.allSettled([
+const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperResult, duoResult, customResult] = await Promise.allSettled([
   api.get('/api/rooms/' + encodeURIComponent(id) + '/museum'),
   api.get('/api/rooms/' + encodeURIComponent(id) + '/speaking-turn'),
   api.get('/api/rooms/' + encodeURIComponent(id) + '/secret-mission'),
@@ -578,6 +662,7 @@ const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperR
   api.get('/api/rooms/' + encodeURIComponent(id) + '/secret-role'),
   api.get('/api/rooms/' + encodeURIComponent(id) + '/whispers'),
   api.get('/api/rooms/' + encodeURIComponent(id) + '/duo'),
+  api.get('/api/rooms/' + encodeURIComponent(id) + '/custom-questions'),
   ]);
     if (requestId !== loadRoomRequestRef.current) return;
     
@@ -601,7 +686,11 @@ const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperR
       if (post.answer.startsWith('PHOTO:')) photoReferences[post.id] = post.answer.slice(6);
     });
     loadedMemories.forEach(memory => {
-      if (memory.sourcePostId && memory.photoPath) photoReferences[memory.sourcePostId] = memory.photoPath;
+      // photoPath est enregistré par l'API depuis le lot A2 ; le repli sur
+      // memory.text couvre les souvenirs conservés avant ce correctif
+      // (leur texte est la référence « PHOTO:<id> » de la publication).
+      const photoPath = memory.photoPath || (memory.text && memory.text.startsWith('PHOTO:') ? memory.text.slice(6) : '');
+      if (memory.sourcePostId && photoPath) photoReferences[memory.sourcePostId] = photoPath;
     });
     const photoEntries = await Promise.all(Object.entries(photoReferences).map(async ([postId, path]) => {
       try {
@@ -648,6 +737,11 @@ const [museumResult, turnResult, missionResult, voteResult, roleResult, whisperR
     } else {
       setDuoChallenge(null);
     }
+    if (customResult.status === 'fulfilled') {
+      setCustomQuestions(customResult.value.data.questions as CustomQuestion[]);
+    } else {
+      setCustomQuestions([]);
+    }
   }, []);
 
   loadRoomRef.current = loadRoom;
@@ -672,8 +766,8 @@ const loadMorePosts = useCallback(async () => {
     try {
       const baseline = localStorage.getItem(baselineKey);
       if (baseline === null) {
-        localStorage.setItem(baselineKey, String(personalMoments));
-        const alreadyUnlocked = progressionStages.filter(stage => stage.at <= personalMoments).map(stage => stage.id);
+        localStorage.setItem(baselineKey, String(answeredCount));
+        const alreadyUnlocked = progressionStages.filter(stage => stage.at <= answeredCount).map(stage => stage.id);
         localStorage.setItem(key, JSON.stringify(alreadyUnlocked));
         setTutorialSeen(alreadyUnlocked);
       } else {
@@ -690,9 +784,9 @@ const loadMorePosts = useCallback(async () => {
     if (!roomData || !user || tutorialFeature) return;
     const expectedKey = 'en-tutorials-' + user.userId + '-' + roomData.room.id;
     if (tutorialRoomKey !== expectedKey) return;
-    const next = progressionStages.find(stage => personalMoments >= stage.at && !tutorialSeen.includes(stage.id));
+    const next = progressionStages.find(stage => answeredCount >= stage.at && !tutorialSeen.includes(stage.id));
     if (next) setTutorialFeature(next.id);
-  }, [roomData?.room.id, personalMoments, tutorialSeen, tutorialFeature, tutorialRoomKey, user?.userId]);
+  }, [roomData?.room.id, answeredCount, tutorialSeen, tutorialFeature, tutorialRoomKey, user?.userId]);
 
   function openIslandPage(page: 'map' | 'play' | 'secrets' | 'links' | 'memories') {
     setActiveIslandPage(page);
@@ -891,8 +985,49 @@ const loadMorePosts = useCallback(async () => {
   }
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search); const verifyToken = params.get('verify'); const resetTokenParam = params.get('reset'); if (verifyToken || resetTokenParam) { window.history.replaceState({}, '', window.location.pathname + window.location.hash); } if (verifyToken) { verifyEmail(verifyToken).then(() => { setVerifyMessage('Ton adresse e-mail est vérifiée. Bienvenue !'); }).catch(() => { setVerifyMessage('Ce lien de vérification est invalide ou expiré.'); }); } if (resetTokenParam) { setResetToken(resetTokenParam); setAuthMode('reset'); } const code = invitesClient.getPendingCode();
-    if (code) setPendingInvite(code);
+    const params = new URLSearchParams(window.location.search);
+    const verifyToken = params.get('verify');
+    const resetTokenParam = params.get('reset');
+    if (verifyToken || resetTokenParam) {
+      window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+    }
+    if (verifyToken) {
+      verifyEmail(verifyToken)
+        .then(() => { setVerifyMessage('Ton adresse e-mail est vérifiée. Bienvenue !'); })
+        .catch(() => { setVerifyMessage('Ce lien de vérification est invalide ou expiré.'); });
+    }
+    if (resetTokenParam) {
+      setResetToken(resetTokenParam);
+      setAuthMode('reset');
+    }
+    // Lot D1 — lien d'invitation direct ?invite=CODE : l'aperçu est public,
+    // il est donc vérifié dès l'arrivée, connecté ou non, pour afficher le
+    // nom du salon (ou l'erreur) avant même l'inscription.
+    const code = invitesClient.getPendingCode();
+    if (code) {
+      setPendingInvite(code);
+      setInviteStatus('Vérification du lien d’invitation…');
+      api
+        .get('/api/invites/' + encodeURIComponent(code))
+        .then(response => {
+          const room = response.data.room as { id: string; title: string } | undefined;
+          if (response.data.status === 'open' && room) {
+            setInviteRoomId(room.id);
+            setInviteRoomTitle(room.title);
+            setInviteStatus(`Tu es invité·e à rejoindre le salon « ${room.title} ».`);
+            // Un lien d'invitation s'adresse le plus souvent à quelqu'un qui
+            // n'a pas encore de compte : on lui propose l'inscription d'abord.
+            setAuthMode(current => (current === 'login' ? 'register' : current));
+          } else {
+            setInviteStatus('Ce lien d’invitation n’est plus disponible.');
+            invitesClient.clearPendingCode();
+          }
+        })
+        .catch(() => {
+          setInviteStatus('Ce lien d’invitation est invalide ou expiré.');
+          invitesClient.clearPendingCode();
+        });
+    }
     auth
       .getUser()
       .then(async currentUser => {
@@ -919,11 +1054,11 @@ const loadMorePosts = useCallback(async () => {
       .finally(() => setLoading(false));
   }, [loadRooms]);
   // Premier geste de l'utilisateur : créer et reprendre le contexte audio,
-  // puis démarrer l'ambiance, où que ce soit sur la page.
+  // puis démarrer la musique, où que ce soit sur la page.
   useEffect(() => {
     const unlockAudio = () => {
-      const context = ensureAudio();
-      if (context) startAmbience();
+      ensureAudio();
+      startMusic();
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);
     };
@@ -1000,8 +1135,23 @@ const loadMorePosts = useCallback(async () => {
         }
       }
     });
-    
-  }, [roomData, photoUrls]);
+    // Les photos du musée ne sont pas forcément dans la page de publications
+    // chargée : on résout aussi leurs URLs ici (souvenir ajouté par un autre
+    // membre après le chargement du salon, ou publication paginée).
+    museum.forEach(memory => {
+      if (!memory.sourcePostId || photoUrls[memory.sourcePostId]) return;
+      const photoPath = memory.photoPath || (memory.text && memory.text.startsWith('PHOTO:') ? memory.text.slice(6) : '');
+      if (!photoPath) return;
+      if (photoPath === 'local') {
+        loadLocalPhoto(memory.sourcePostId).then(local => { if (local) setPhotoUrls(current => ({ ...current, [memory.sourcePostId as string]: local })); }).catch(() => undefined);
+      } else {
+        api.get('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/photo-url', { params: { path: photoPath } })
+          .then(response => setPhotoUrls(current => ({ ...current, [memory.sourcePostId as string]: response.data.url })))
+          .catch(() => undefined);
+      }
+    });
+
+  }, [roomData, photoUrls, museum]);
 
   useEffect(() => {
     const connection = connectionRef.current;
@@ -1033,17 +1183,23 @@ const loadMorePosts = useCallback(async () => {
     };
   }, [activeRoomId, user]);
 
+  // Lot D1 — lien d'invitation direct : dès que l'utilisateur est connecté
+  // (déjà connecté, ou juste après inscription / connexion via le rechargement
+  // de la page) et que l'invitation a été validée à l'arrivée, on rejoint le
+  // salon sans que le code ait à être ressaisi, et on y atterrit directement.
+  // Une seule tentative par code : le garde-fou évite toute boucle si
+  // l'adhésion échoue.
   useEffect(() => {
-    if (!pendingInvite || !user) return;
-    api
-      .get('/api/invites/' + encodeURIComponent(pendingInvite))
-      .then(response => {
-        if (response.data.status === 'open')
-          setInviteStatus('Invitation valide : tu peux rejoindre ce salon.');
-        else setInviteStatus('Cette invitation n’est plus disponible.');
-      })
-      .catch(() => setInviteStatus('Invitation introuvable ou expirée.'));
-  }, [pendingInvite, user]);
+    if (!pendingInvite || !user || !inviteRoomId || inviteAutoJoinRef.current) return;
+    inviteAutoJoinRef.current = true;
+    void (async () => {
+      const list = await loadRooms().catch(() => [] as Room[]);
+      await joinByCode(pendingInvite, {
+        alreadyMember: list.some(room => room.id === inviteRoomId),
+        title: inviteRoomTitle,
+      });
+    })();
+  }, [pendingInvite, user, inviteRoomId, inviteRoomTitle, loadRooms]);
 
   async function signIn(event: React.FormEvent) {
     event.preventDefault();
@@ -1072,7 +1228,7 @@ const loadMorePosts = useCallback(async () => {
       await loadRooms();
       await loadRoom(response.data.room.id);
       setInviteUrl(
-        invitesClient.buildJoinUrl(response.data.inviteCode, { path: '#/join' })
+        invitesClient.buildJoinUrl(response.data.inviteCode)
       );
       setShowInvite(true);
     } catch {
@@ -1082,27 +1238,53 @@ const loadMorePosts = useCallback(async () => {
     }
   }
 
-  async function joinByCode(code: string) {
-    if (!code.trim()) return;
+  // Adhésion à un salon par code d'invitation. Le serveur rend l'opération
+  // idempotente (INSERT OR IGNORE) : rejoindre un salon dont on est déjà
+  // membre réussit et rouvre simplement le salon, sans doublon.
+  async function joinByCode(code: string, opts: { alreadyMember?: boolean; title?: string } = {}) {
+    const trimmed = code.trim();
+    if (!trimmed) return;
     setBusy(true);
     setNotice('');
     try {
       const response = await api.post(
-        '/api/invites/' + encodeURIComponent(code.trim()) + '/join',
+        '/api/invites/' + encodeURIComponent(trimmed) + '/join',
         {
           displayName: pseudo.trim() || user?.name || 'Un ami',
         }
       );
+      const roomId = response.data.roomId as string;
+      const wasMember = opts.alreadyMember ?? rooms.some(room => room.id === roomId);
+      const title = opts.title || inviteRoomTitle;
       invitesClient.clearPendingCode();
       setPendingInvite('');
       setJoinCode('');
       setInviteStatus('');
+      setInviteRoomId('');
+      setInviteRoomTitle('');
       await loadRooms();
-      await loadRoom(response.data.roomId);
-    } catch {
+      await loadRoom(roomId);
       setNotice(
-        'Impossible de rejoindre ce salon. Le code est peut-être expiré.'
+        wasMember
+          ? (title ? `Tu fais déjà partie du salon « ${title} ». Te voilà de retour !` : 'Tu fais déjà partie de ce salon. Te voilà de retour !')
+          : (title ? `Bienvenue dans le salon « ${title} » !` : 'Bienvenue dans le salon !')
       );
+    } catch (error) {
+      const status = (error as Error & { response?: { status?: number } }).response?.status;
+      if (status === 404) {
+        // Code inconnu, expiré, ou salon supprimé entre-temps : le lien est
+        // mort, on le retire de l'URL pour ne pas le re-proposer.
+        invitesClient.clearPendingCode();
+        setPendingInvite('');
+        setInviteStatus('');
+        setInviteRoomId('');
+        setInviteRoomTitle('');
+        setNotice('Ce code d’invitation est invalide ou expiré. Demande un nouveau lien à la personne qui t’a invité·e.');
+      } else if (status === 401) {
+        setNotice('Ta session a expiré. Reconnecte-toi, puis utilise à nouveau le lien d’invitation.');
+      } else {
+        setNotice('Impossible de rejoindre ce salon pour le moment. Réessaie dans un instant.');
+      }
     } finally {
       setBusy(false);
     }
@@ -1116,7 +1298,7 @@ const loadMorePosts = useCallback(async () => {
         '/api/rooms/' + encodeURIComponent(activeRoomId) + '/invite'
       );
       setInviteUrl(
-        invitesClient.buildJoinUrl(response.data.code, { path: '#/join' })
+        invitesClient.buildJoinUrl(response.data.code)
       );
       setShowInvite(true);
     } catch {
@@ -1238,7 +1420,10 @@ const loadMorePosts = useCallback(async () => {
       await api.post(
         '/api/rooms/' + encodeURIComponent(roomData.room.id) + '/posts',
         {
-          kind,
+          // Le paquet « Notre groupe » n'a pas de type propre côté API : sa
+          // réponse est publiée comme une question, avec le texte résolu
+          // (pseudos déjà remplacés) dans le prompt.
+          kind: kind === 'custom' ? 'question' : kind,
           prompt: currentPrompt,
           answer: answer.trim(),
           targetId: kind === 'vote' ? selectedVote : undefined,
@@ -1257,6 +1442,47 @@ const loadMorePosts = useCallback(async () => {
     } finally {
       answerSubmitRef.current = false;
       setBusy(false);
+    }
+  }
+
+  // Paquet « Notre groupe » (lot G) : ajouter une question modèle au salon.
+  // Le texte peut contenir {prénom} : au tirage, l'emplacement est rempli avec
+  // le pseudo d'un membre du salon (voir custom-questions.ts).
+  async function addCustomQuestion(event: React.FormEvent) {
+    event.preventDefault();
+    if (!roomData || customBusy) return;
+    const text = customQuestionDraft.trim();
+    if (text.length < 3) {
+      setNotice('Écris une question d’au moins 3 caractères.');
+      return;
+    }
+    setCustomBusy(true);
+    try {
+      const response = await api.post<{ question: CustomQuestion }>('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/custom-questions', { text });
+      setCustomQuestions(list => [...list, response.data.question]);
+      setCustomQuestionDraft('');
+      setNotice('✦ Question ajoutée au paquet « Notre groupe ».');
+    } catch {
+      setNotice('Ta question n’a pas pu être ajoutée.');
+    } finally {
+      setCustomBusy(false);
+    }
+  }
+
+  // Suppression d'une question du paquet : l'auteur ou le propriétaire du salon
+  // (le serveur vérifie aussi ce droit et refuse les autres membres).
+  async function deleteCustomQuestion(questionId: string) {
+    if (!roomData || customQuestionDeleteBusyId) return;
+    setCustomQuestionDeleteBusyId(questionId);
+    try {
+      await api.delete('/api/rooms/' + encodeURIComponent(roomData.room.id) + '/custom-questions/' + encodeURIComponent(questionId));
+      setCustomQuestions(list => list.filter(question => question.id !== questionId));
+      if (kind === 'custom' && customQuestions.length <= 1) setKind('question');
+      setNotice('Question retirée du paquet « Notre groupe ».');
+    } catch {
+      setNotice('Cette question n’a pas pu être supprimée.');
+    } finally {
+      setCustomQuestionDeleteBusyId('');
     }
   }
 
@@ -1419,17 +1645,38 @@ const loadMorePosts = useCallback(async () => {
             petits défis pour découvrir les gens autrement.
           </p>
           <div className="auth-art">
-            <div className="orbit orbit-one" />
-            <div className="orbit orbit-two" />
-            <span className="art-face face-one">☺</span>
-            <span className="art-face face-two">✳</span>
-            <span className="art-face face-three">✦</span>
+            <span className="auth-far-island auth-far-one" aria-hidden="true"><MiniIsland palette="lagoon" /></span>
+            <span className="auth-far-island auth-far-two" aria-hidden="true"><MiniIsland palette="rose" /></span>
+            <div className="auth-islands">
+              <button type="button" className="auth-island" onClick={() => goAuth('register')} aria-label="Créer ton île — créer un compte">
+                <MiniIsland palette="moss" />
+                <strong>Créer ton île</strong>
+                <small>Rejoins le cercle</small>
+              </button>
+              <button type="button" className="auth-island" onClick={() => goAuth('login')} aria-label="Retrouver ton cercle — se connecter">
+                <MiniIsland palette="moon" />
+                <strong>Retrouver ton cercle</strong>
+                <small>Reviens jouer</small>
+              </button>
+            </div>
             <span className="art-caption">
               moins de scroll,
               <br />
               plus de nous.
             </span>
           </div>
+          {pendingInvite && (
+            <div className="invite-banner auth-invite" role="status">
+              <div>
+                <strong>{inviteRoomId ? 'Tu as une invitation !' : 'Lien d’invitation indisponible'}</strong>
+                <p>
+                  {inviteRoomId
+                    ? <>Tu es invité·e à rejoindre le salon « {inviteRoomTitle} ». Crée ton compte (ou connecte-toi) : tu y entreras directement.</>
+                    : (inviteStatus || 'Vérification du lien d’invitation…')}
+                </p>
+              </div>
+            </div>
+          )}
           <form onSubmit={authMode === 'forgot' ? requestForgotPassword : authMode === 'reset' ? submitNewPassword : signIn} className="auth-form" style={{display:'grid',gap:12,width:'100%',maxWidth:380,margin:'0 auto'}}>
             <div style={{display:'flex',gap:8,justifyContent:'center'}}>
               <button type="button" className={authMode==='login'?'primary-button':'secondary-button'} onClick={()=>setAuthMode('login')}>Connexion</button>
@@ -1451,6 +1698,8 @@ const loadMorePosts = useCallback(async () => {
 
   return (
     <main className="app-shell" onClickCapture={handleButtonSound}>
+      {/* Musique d'ambiance : vraie piste audio en boucle (lot C2). */}
+      <audio ref={musicRef} src={MUSIC_SRC} loop preload="auto" aria-hidden="true" />
       <header className="topline app-topline">
         <div className="brand-lockup">
           <span className="brand-mark">EN</span>
@@ -1465,7 +1714,7 @@ const loadMorePosts = useCallback(async () => {
       {roomData ? (
         <section className="room-screen">
           <div className="room-exit-bar"><button className="back-button" onClick={backHome}><ArrowLeft size={17} /> Mes salons</button><div className="sound-console"><button className="sound-toggle" type="button" onClick={toggleSound} aria-label={soundEnabled ? 'Désactiver les sons' : 'Activer les sons'}>{soundEnabled ? <Volume2 size={16}/> : <VolumeX size={16}/>}<span>{soundEnabled ? 'SON ON' : 'SON OFF'}</span></button><label className="ambience-control"><Music size={13}/><input aria-label="Volume de la musique d'ambiance" type="range" min="0" max="100" value={ambienceVolume} onChange={event => changeAmbienceVolume(Number(event.target.value))}/><b>{ambienceVolume}</b></label><label className="effects-control" title="Volume des effets sonores"><Sparkles size={12}/><input aria-label="Volume des effets sonores" type="range" min="0" max="100" value={effectVolume} onChange={event => changeEffectVolume(Number(event.target.value))}/><b>{effectVolume}</b></label></div><button className="leave-room-button" type="button" onClick={()=>setConfirmLeave(true)}>QUITTER LE SALON <DoorOpen size={15}/></button></div>
-          {confirmLeave && <div className="leave-confirm"><div><strong>Tu veux partir ?</strong><p>Tu ne verras plus ce salon dans tes espaces. Tu pourras le rejoindre à nouveau avec une invitation.</p></div><button type="button" className="leave-cancel" onClick={()=>setConfirmLeave(false)}>RESTER</button><button type="button" className="leave-confirm-action" disabled={busy} onClick={()=>void leaveRoom()}>{busy?'...':'QUITTER'}</button>{roomData.room.ownerId === user?.userId && <div className="room-manage"><strong>Gérer le salon</strong>{roomData.members.filter(member => member.userId !== user?.userId).map(member => <div key={member.userId} className="room-manage-member"><span>{member.name}</span><button type="button" className="leave-cancel" onClick={() => void kickMember(member.userId, member.name)}></button></div>)}<button type="button" className="leave-cancel" onClick={() => setConfirmDeleteRoom(true)}>Supprimer le salon</button>{confirmDeleteRoom && <div className="room-manage-delete"><p>Supprimer définitivement ce salon et tout son contenu ?</p><button type="button" className="leave-cancel" onClick={() => setConfirmDeleteRoom(false)}>Annuler</button><button type="button" className="leave-confirm-action" disabled={busy} onClick={() => void deleteRoom()}>{busy ? '...' : 'Supprimer'}</button></div>}</div>}</div>}
+          {confirmLeave && <div className="leave-confirm"><div><strong>Tu veux partir ?</strong><p>Tu ne verras plus ce salon dans tes espaces. Tu pourras le rejoindre à nouveau avec une invitation.</p></div><button type="button" className="leave-cancel" onClick={()=>setConfirmLeave(false)}>RESTER</button><button type="button" className="leave-confirm-action" disabled={busy} onClick={()=>void leaveRoom()}>{busy?'...':'QUITTER'}</button>{roomData.room.ownerId === user?.userId && <div className="room-manage"><strong>Gérer le salon</strong>{roomData.members.filter(member => member.userId !== user?.userId).map(member => <div key={member.userId} className="room-manage-member"><span>{member.name}</span><button type="button" className="leave-cancel" onClick={() => void kickMember(member.userId, member.name)}>Exclure</button></div>)}<button type="button" className="leave-cancel" onClick={() => setConfirmDeleteRoom(true)}>Supprimer le salon</button>{confirmDeleteRoom && <div className="room-manage-delete"><p>Supprimer définitivement ce salon et tout son contenu ?</p><button type="button" className="leave-cancel" onClick={() => setConfirmDeleteRoom(false)}>Annuler</button><button type="button" className="leave-confirm-action" disabled={busy} onClick={() => void deleteRoom()}>{busy ? '...' : 'Supprimer'}</button></div>}</div>}</div>}
           <div className="room-heading">
             <div>
               <div className="eyebrow">
@@ -1561,25 +1810,25 @@ const loadMorePosts = useCallback(async () => {
           <section className="progression-desk" id="progression-desk" aria-label="Progression des découvertes">
             <button type="button" className="progression-desk-toggle" onClick={() => setShowProgress(value => !value)} aria-expanded={showProgress}>
               <span className="progression-desk-seal">✦</span>
-              <span><small>TON PARCOURS DANS CE CERCLE</small><strong>{unlockedFeatures.length} / {progressionStages.length} découvertes éveillées</strong><i><b style={{ width: (unlockedFeatures.length / progressionStages.length * 100) + '%' }} /></i></span>
+              <span><small>PARCOURS DU CERCLE</small><strong>{unlockedFeatures.length} / {progressionStages.length} découvertes éveillées</strong><i><b style={{ width: (unlockedFeatures.length / progressionStages.length * 100) + '%' }} /></i></span>
               <span className="progression-desk-arrow">{showProgress ? '−' : '+'}</span>
             </button>
             {showProgress && <div className="progression-desk-content">
-              <p>{personalMoments === 0 ? 'Commence par partager un premier moment. Le reste apparaîtra naturellement.' : personalMoments + ' moment' + (personalMoments > 1 ? 's' : '') + ' partagé' + (personalMoments > 1 ? 's' : '') + ' par toi dans ce salon.'}</p>
+              <p>{answeredCount === 0 ? 'Le groupe n’a pas encore partagé de moment. Chaque publication du carnet fait avancer le cercle.' : answeredCount + ' moment' + (answeredCount > 1 ? 's' : '') + ' partagé' + (answeredCount > 1 ? 's' : '') + ' par le groupe dans ce salon.'}</p>
               <div className="progression-stage-list">{progressionStages.map(stage => {
                 const unlocked = unlockedFeatures.includes(stage.id);
                 return <article className={unlocked ? 'progression-stage unlocked' : 'progression-stage'} key={stage.id}>
                   <span className="progression-stage-icon">{unlocked ? stage.icon : '◇'}</span>
-                  <div><strong>{unlocked ? stage.name : 'Une découverte à venir'}</strong><small>{unlocked ? stage.description : Math.max(0, stage.at - personalMoments) + ' moment' + (stage.at - personalMoments > 1 ? 's' : '') + ' avant le prochain éveil'}</small></div>
+                  <div><strong>{unlocked ? stage.name : 'Une découverte à venir'}</strong><small>{unlocked ? stage.description : Math.max(0, stage.at - answeredCount) + ' moment' + (stage.at - answeredCount > 1 ? 's' : '') + ' du groupe avant le prochain éveil'}</small></div>
                   {unlocked ? <button type="button" onClick={() => replayProgressTutorial(stage.id)}>REVOIR</button> : <span className="progression-lock">SCELLÉ</span>}
                 </article>;
               })}</div>
-              {nextDiscovery && <div className="progression-next-hint">✧ Prochaine découverte : encore {Math.max(0, nextDiscovery.at - personalMoments)} moment{nextDiscovery.at - personalMoments > 1 ? 's' : ''} à partager.</div>}
+              {nextDiscovery && <div className="progression-next-hint">✧ Prochaine découverte : encore {Math.max(0, nextDiscovery.at - answeredCount)} moment{nextDiscovery.at - answeredCount > 1 ? 's' : ''} du groupe à partager.</div>}
             </div>}
           </section>
           </>}
           {activeIslandPage === 'secrets' && <>
-          {!unlockedFeatures.includes('votes') && !unlockedFeatures.includes('whispers') && <div className="island-page-empty"><span>☾</span><h2>Les secrets sont encore scellés</h2><p>Partage quelques moments dans le jeu pour éveiller les lieux cachés de cette île.</p></div>}
+          {!unlockedFeatures.includes('votes') && !unlockedFeatures.includes('whispers') && <div className="island-page-empty"><span>☾</span><h2>Les secrets sont encore scellés</h2><p>Partagez quelques moments dans le jeu pour éveiller les lieux cachés de cette île.</p></div>}
           {unlockedFeatures.includes('votes') ? <section className="group-vote-club island-place island-observatory" id="feature-votes">
             <div className="group-vote-heading">
               <span className="group-vote-stamp">01 / LES SECRETS</span>
@@ -1752,17 +2001,22 @@ const loadMorePosts = useCallback(async () => {
             <div className="panel-kicker">
               <Sparkles size={15} /> LE JEU PRINCIPAL · CHOISISSEZ UNE CARTE
             </div>
+            {kind === 'custom' ? (
+              <p className="custom-pack-note">PAQUET « NOTRE GROUPE » · ÉCRIT PAR VOTRE SALON — L’INTENSITÉ NE S’APPLIQUE PAS ICI, LES QUESTIONS SONT LES VÔTRES.</p>
+            ) : (
             <div className="intensity-selector" aria-label="Intensité des cartes">
               <button className={intensity==='mix'?'intensity-active':''} onClick={()=>{setIntensity('mix');setDeckIndex(0);setAnswer('');setSelectedVote('');setRevealPrompt(false);if(soundEnabled)playSound('tap');}}>Mélange ✦</button>
               <button className={intensity==='deep'?'intensity-active':''} onClick={()=>{setIntensity('deep');setDeckIndex(0);setAnswer('');setSelectedVote('');setRevealPrompt(false);if(soundEnabled)playSound('tap');}}>À cœur ouvert ♡</button>
               <button className={intensity==='spicy'?'intensity-active':''} onClick={()=>{setIntensity('spicy');setDeckIndex(0);setAnswer('');setSelectedVote('');setRevealPrompt(false);}}>Spicy 🔥</button>
             </div>
+            )}
             <div className="club-category-grid room-mode-grid">
               {[
                 {id:'question',label:'Questions',icon:MessageCircle},
                 {id:'dilemma',label:'Dilemmes',icon:HelpCircle},
                 {id:'photo',label:'Défis photo',icon:Camera},
                 {id:'vote',label:'Votes',icon:Crown},
+                ...(customQuestions.length > 0 ? [{id:'custom',label:'Notre groupe',icon:Users}] : []),
               ].map((category,index) => {
                 const Icon = category.icon;
                 return <button key={category.id} type="button" className={'club-category room-mode-tile room-mode-'+category.id+(kind===category.id?' mode-selected':'')} onClick={() => {setSpecialCard(null);setKind(category.id);setDeckIndex(0);setAnswer('');setRevealPrompt(false);setSelectedVote('');if(soundEnabled)playSound('tap');}}>
@@ -1834,9 +2088,9 @@ const loadMorePosts = useCallback(async () => {
               }}>
                 <RefreshCw size={15} /> Passer cette carte
               </button>
-              <span>{specialCard && !eventMode ? '✦ SURPRISE' : String((deckIndex % currentDeck.length) + 1).padStart(2, '0') + ' / ' + String(currentDeck.length).padStart(2, '0')}</span>
+              <span>{specialCard && !eventMode ? '✦ SURPRISE' : currentDeck.length ? String((deckIndex % currentDeck.length) + 1).padStart(2, '0') + ' / ' + String(currentDeck.length).padStart(2, '0') : '00 / 00'}</span>
             </div>
-            {revealPrompt && <form className="answer-form answer-form-enter" onSubmit={submitAnswer}>
+            {revealPrompt && currentDeck.length > 0 && <form className="answer-form answer-form-enter" onSubmit={submitAnswer}>
               <label htmlFor="answer">TA RÉPONSE</label>
               <textarea
                 id="answer"
@@ -1859,6 +2113,38 @@ const loadMorePosts = useCallback(async () => {
                 <Send size={17} /> {busy ? 'ENVOI EN COURS…' : 'Envoyer au groupe'}
               </button>
             </form>}
+            <section className="custom-pack">
+              <div className="custom-pack-head">
+                <span className="event-label">PAQUET « NOTRE GROUPE »</span>
+                <h3>Des questions rien qu’à vous</h3>
+                <p>Écrivez les questions de votre groupe : elles rejoignent le tirage au même titre que les autres paquets. Utilisez <code>{'{prénom}'}</code> pour viser un membre au hasard au moment du tirage — il est remplacé par le pseudo d’un membre du salon. Sans prénom, la question s’adresse à tout le monde.</p>
+              </div>
+              <form className="custom-pack-form" onSubmit={addCustomQuestion}>
+                <input
+                  type="text"
+                  value={customQuestionDraft}
+                  onChange={event => setCustomQuestionDraft(event.target.value)}
+                  placeholder="Ex. : Qu’est-ce que {prénom} n’oserait jamais avouer ?"
+                  maxLength={240}
+                  aria-label="Nouvelle question pour le paquet Notre groupe"
+                />
+                <button type="submit" disabled={customBusy || customQuestionDraft.trim().length < 3}>{customBusy ? 'AJOUT…' : 'AJOUTER ✦'}</button>
+              </form>
+              {customQuestions.length === 0 ? (
+                <p className="custom-pack-empty">Aucune question pour l’instant — ajoutez la première, et le paquet « Notre groupe » apparaîtra dans le tirage.</p>
+              ) : (
+                <ul className="custom-pack-list">
+                  {customQuestions.map(question => (
+                    <li key={question.id}>
+                      <div><span>{question.text}</span><small>par {question.authorName}</small></div>
+                      {(question.authorId === user?.userId || roomData.room.ownerId === user?.userId) && (
+                        <button type="button" onClick={() => void deleteCustomQuestion(question.id)} disabled={customQuestionDeleteBusyId === question.id} aria-label="Supprimer cette question">×</button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </div>
           {roomData.posts.length >= Math.max(3, roomData.members.length * 2) && <section className="secret-unlock">
             <div className="secret-unlock-stamp">✦</div>
@@ -1982,7 +2268,7 @@ const loadMorePosts = useCallback(async () => {
             {showMuseum && unlockedFeatures.includes('museum') && <div className="museum-panel">
               <div className="museum-heading"><div><span>LES TRACES DE VOTRE PASSAGE</span><h3>Le musée des souvenirs</h3><p>Les moments que vous choisissez de garder, ensemble.</p></div><strong>{museum.length.toString().padStart(2, '0')}</strong></div>
               <div className="museum-note-form"><textarea value={museumNote} onChange={event => setMuseumNote(event.target.value)} maxLength={500} placeholder="Une phrase à relire dans quelques mois…" aria-label="Écrire une note souvenir"/><button type="button" disabled={museumBusy || museumNote.trim().length < 3} onClick={() => void saveMuseumNote()}>{museumBusy ? '…' : 'GLISSER DANS LE MUSÉE ✦'}</button></div>
-              {museum.length === 0 ? <div className="museum-empty">Le musée est encore vide. Gardez un moment du carnet ou écrivez votre première note.</div> : <div className="museum-grid">{museum.map(memory => <article className={'museum-memory museum-' + memory.kind} key={memory.id}><div className="museum-memory-top"><span>{memory.kind === 'note' ? '✎ NOTE DU CERCLE' : categories.find(item => item.id === memory.kind)?.label.toUpperCase() || 'MOMENT'}</span>{memory.userId === user?.userId && <button type="button" onClick={() => void removeMuseumMemory(memory.id)} aria-label="Retirer ce souvenir">×</button>}</div><h4>{memory.title}</h4>{memory.sourcePostId && photoUrls[memory.sourcePostId] ? <img src={photoUrls[memory.sourcePostId]} alt="Photo conservée dans le musée"/> : <p>{memory.kind === 'photo' && memory.text.startsWith('PHOTO:') ? 'Photo partagée avec les membres du salon.' : memory.text}</p>}<small>Gardé par {memory.name} · {new Date(memory.createdAt).toLocaleDateString('fr-FR')}</small></article>)}</div>}’            </div>}
+              {museum.length === 0 ? <div className="museum-empty">Le musée est encore vide. Gardez un moment du carnet ou écrivez votre première note.</div> : <div className="museum-grid">{museum.map(memory => <article className={'museum-memory museum-' + memory.kind} key={memory.id}><div className="museum-memory-top"><span>{memory.kind === 'note' ? '✎ NOTE DU CERCLE' : categories.find(item => item.id === memory.kind)?.label.toUpperCase() || 'MOMENT'}</span>{memory.userId === user?.userId && <button type="button" onClick={() => void removeMuseumMemory(memory.id)} aria-label="Retirer ce souvenir">×</button>}</div><h4>{memory.title}</h4>{memory.sourcePostId && photoUrls[memory.sourcePostId] ? <img src={photoUrls[memory.sourcePostId]} alt="Photo conservée dans le musée"/> : <p>{memory.kind === 'photo' && memory.text.startsWith('PHOTO:') ? 'Photo du souvenir · chargement…' : memory.text}</p>}<small>Gardé par {memory.name} · {new Date(memory.createdAt).toLocaleDateString('fr-FR')}</small></article>)}</div>}’            </div>}
             {showRecap && <div className="recap-panel">
               <div className="eyebrow">VOTRE PETIT BILAN</div>
               <h3>{roomData.room.title}</h3>
@@ -2106,11 +2392,11 @@ const loadMorePosts = useCallback(async () => {
               <button className="square-button" onClick={() => joinByCode(joinCode)} disabled={busy || !joinCode.trim()}><ChevronRight size={20}/></button>
             </div>
           </div>}
-          {pendingInvite && <div className="invite-banner club-invite"><div><strong>Tu as une invitation !</strong><p>{inviteStatus || 'Vérification du lien…'}</p></div><button className="primary-button compact" onClick={() => joinByCode(pendingInvite)} disabled={busy || inviteStatus.includes('introuvable') || inviteStatus.includes('plus disponible')}>Rejoindre <ChevronRight size={16}/></button></div>}
+          {pendingInvite && <div className="invite-banner club-invite"><div><strong>{inviteRoomId ? 'Tu as une invitation !' : 'Lien d’invitation indisponible'}</strong><p>{inviteStatus || 'Vérification du lien…'}</p></div>{inviteRoomId ? <button className="primary-button compact" onClick={() => joinByCode(pendingInvite)} disabled={busy}>Rejoindre <ChevronRight size={16}/></button> : <button className="secondary-button compact" onClick={() => { setPendingInvite(''); setInviteStatus(''); }}>Fermer</button>}</div>}
 
           <section className="rooms-section club-rooms" id="club-rooms">
             <div className="section-title"><div><div className="eyebrow">TES CONVERSATIONS</div><h2>Mes salons</h2></div><span className="feed-count">{rooms.length}</span></div>
-            {rooms.length === 0 ? <div className="empty-feed atlas-empty"><div className="empty-icon">✧</div><h3>Les eaux attendent ton premier territoire.</h3><p>Crée un salon ou rejoins celui d’un ami : une île apparaîtra ici.</p></div> : <div className="archipelago-map" aria-label="Carte de tes îles et salons"><div className="atlas-watermark">ARCHIPEL DES LIENS <span>✦</span></div><div className="atlas-island-field">{rooms.map((room, index) => { const members = room.memberCount || 1; const moments = room.interactionCount || 0; const scale = Math.min(1.22, 0.78 + members * 0.055 + moments * 0.008); const palettes = ['moss','rose','moon','amber','lagoon']; const palette = palettes[index % palettes.length]; return <button className={'atlas-island atlas-' + palette + ' atlas-growth-' + Math.min(6, Math.floor(moments / 4)) + ' atlas-size-' + Math.min(3, Math.floor(Math.max(0, members - 1) / 2))} key={room.id} type="button" onClick={() => loadRoom(room.id)} style={{'--island-scale': scale, '--island-delay': (index * 110) + 'ms'} as React.CSSProperties}><span className="island-orbit"/><svg className="island-landform" viewBox="0 0 260 176" aria-hidden="true"><ellipse cx="130" cy="137" rx="112" ry="25" className="island-shadow"/><path d="M18 105Q28 68 69 62Q88 25 128 42Q164 15 194 58Q235 63 242 103Q230 135 190 145Q147 163 101 147Q45 157 18 105Z" className="island-rock"/><path d="M30 101Q43 69 77 72Q96 37 127 53Q164 29 185 70Q222 72 230 103Q207 128 174 128Q129 143 92 127Q53 137 30 101Z" className="island-grass"/><path d="M90 79l17-35 17 35M145 82l12-24 13 24" className="island-peaks"/><path d="M73 108q22-18 43 0t44 0 37 0" className="island-path"/><g className="island-buildings"><path d="M108 94V70l18-18 18 18v24zM145 101V81l14-14 14 14v20z"/><path d="M121 94V78h10v16M155 101V86h8v15" className="island-windows"/></g><g className="island-trees"><path d="M65 94l-9-20 9-17 10 17zM194 98l-9-20 9-17 10 17zM83 119l-7-15 7-13 8 13z"/></g><g className="island-lights"><circle cx="98" cy="105" r="3"/><circle cx="179" cy="111" r="3"/><circle cx="133" cy="42" r="3"/></g>{moments >= 4 && <g className="atlas-grown-garden"><path d="M82 111q-8-13 0-22q8 9 0 22m0-6q-10-8-15-2q6 10 15 2M190 113q-8-13 0-22q8 9 0 22m0-6q-10-8-15-2q6 10 15 2" fill="#b9d99b" stroke="#e4e9b6" strokeWidth="2"/><circle cx="82" cy="88" r="3" fill="#f4d59b"/><circle cx="190" cy="90" r="3" fill="#f4d59b"/></g>}{moments >= 12 && <g className="atlas-grown-hall"><path d="M176 99V80q0-15 14-15t14 15v19" fill="none" stroke="#f0d6a0" strokeWidth="3"/><path d="M172 99h36" stroke="#f0d6a0" strokeWidth="3"/><circle cx="190" cy="64" r="3" fill="#fff0bd"/></g>}{moments >= 20 && <g className="atlas-grown-bridge"><path d="M104 117q26-29 52 0" fill="none" stroke="#d9c18d" strokeWidth="4"/></g>}{members >= 4 && <g className="atlas-grown-cottages"><path d="M45 116v-12l10-9 10 9v12zM207 119v-12l10-9 10 9v12z" fill="#66546a" stroke="#e6cb9b" strokeWidth="2"/></g>}</svg><span className="island-name">{room.title}</span><span className="island-meta"><Users size={12}/> {members} · <Sparkles size={12}/> {moments}</span><span className="island-enter">EXPLORER <ArrowUpRight size={13}/></span></button>; })}</div><div className="atlas-legend"><span><i className="legend-member"/> Taille : membres</span><span><i className="legend-moment"/> Décor : interactions</span></div></div>}
+            {rooms.length === 0 ? <div className="empty-feed atlas-empty"><div className="empty-icon">✧</div><h3>Les eaux attendent ton premier territoire.</h3><p>Crée un salon ou rejoins celui d’un ami : une île apparaîtra ici.</p></div> : <div className="archipelago-map" aria-label="Carte de tes îles et salons" ref={archipelagoRef} onMouseMove={handleArchipelagoParallax} onMouseLeave={resetArchipelagoParallax}><div className="atlas-watermark">ARCHIPEL DES LIENS <span>✦</span></div><div className="atlas-far-islands" aria-hidden="true"><span className="atlas-far-island"><MiniIsland palette="lagoon" /></span><span className="atlas-far-island"><MiniIsland palette="rose" /></span><span className="atlas-far-island"><MiniIsland palette="moon" /></span></div><div className="atlas-island-field">{rooms.map((room, index) => { const members = room.memberCount || 1; const moments = room.interactionCount || 0; const scale = Math.min(1.22, 0.78 + members * 0.055 + moments * 0.008); const palettes = ['moss','rose','moon','amber','lagoon']; const palette = palettes[index % palettes.length]; return <button className={'atlas-island atlas-' + palette + ' atlas-growth-' + Math.min(6, Math.floor(moments / 4)) + ' atlas-size-' + Math.min(3, Math.floor(Math.max(0, members - 1) / 2))} key={room.id} type="button" onClick={() => loadRoom(room.id)} style={{'--island-scale': scale, '--island-delay': (index * 110) + 'ms', '--island-bob-duration': (5.4 + (index % 5) * 0.7).toFixed(1) + 's', '--island-bob-delay': (-(index % 5) * 0.9).toFixed(1) + 's'} as React.CSSProperties}><span className="island-orbit"/><span className="island-float"><svg className="island-landform" viewBox="0 0 260 176" aria-hidden="true"><ellipse cx="130" cy="137" rx="112" ry="25" className="island-shadow"/><path d="M18 105Q28 68 69 62Q88 25 128 42Q164 15 194 58Q235 63 242 103Q230 135 190 145Q147 163 101 147Q45 157 18 105Z" className="island-rock"/><path d="M30 101Q43 69 77 72Q96 37 127 53Q164 29 185 70Q222 72 230 103Q207 128 174 128Q129 143 92 127Q53 137 30 101Z" className="island-grass"/><path d="M90 79l17-35 17 35M145 82l12-24 13 24" className="island-peaks"/><path d="M73 108q22-18 43 0t44 0 37 0" className="island-path"/><g className="island-buildings"><path d="M108 94V70l18-18 18 18v24zM145 101V81l14-14 14 14v20z"/><path d="M121 94V78h10v16M155 101V86h8v15" className="island-windows"/></g><g className="island-trees"><path d="M65 94l-9-20 9-17 10 17zM194 98l-9-20 9-17 10 17zM83 119l-7-15 7-13 8 13z"/></g><g className="island-lights"><circle cx="98" cy="105" r="3"/><circle cx="179" cy="111" r="3"/><circle cx="133" cy="42" r="3"/></g>{moments >= 4 && <g className="atlas-grown-garden"><path d="M82 111q-8-13 0-22q8 9 0 22m0-6q-10-8-15-2q6 10 15 2M190 113q-8-13 0-22q8 9 0 22m0-6q-10-8-15-2q6 10 15 2" fill="#b9d99b" stroke="#e4e9b6" strokeWidth="2"/><circle cx="82" cy="88" r="3" fill="#f4d59b"/><circle cx="190" cy="90" r="3" fill="#f4d59b"/></g>}{moments >= 12 && <g className="atlas-grown-hall"><path d="M176 99V80q0-15 14-15t14 15v19" fill="none" stroke="#f0d6a0" strokeWidth="3"/><path d="M172 99h36" stroke="#f0d6a0" strokeWidth="3"/><circle cx="190" cy="64" r="3" fill="#fff0bd"/></g>}{moments >= 20 && <g className="atlas-grown-bridge"><path d="M104 117q26-29 52 0" fill="none" stroke="#d9c18d" strokeWidth="4"/></g>}{members >= 4 && <g className="atlas-grown-cottages"><path d="M45 116v-12l10-9 10 9v12zM207 119v-12l10-9 10 9v12z" fill="#66546a" stroke="#e6cb9b" strokeWidth="2"/></g>}</svg></span><span className="island-name">{room.title}</span><span className="island-meta"><Users size={12}/> {members} · <Sparkles size={12}/> {moments}</span><span className="island-enter">EXPLORER <ArrowUpRight size={13}/></span></button>; })}</div><div className="atlas-legend"><span><i className="legend-member"/> Taille : membres</span><span><i className="legend-moment"/> Décor : interactions</span></div></div>}
           </section>
 
           <nav className="club-bottom-nav" aria-label="Navigation principale">
@@ -2155,13 +2441,13 @@ const loadMorePosts = useCallback(async () => {
             <div className="eyebrow">LE GRIMOIRE DU CERCLE</div>
             <h2>Comment joue-t-on ?</h2>
             <p className="guide-intro">ENTRE NOUS est un jeu de groupe sans élimination ni obligation de se dévoiler. Vous choisissez le rythme, vous pouvez passer une carte et revenir au jeu quand vous le souhaitez.</p>
-            <article className="guide-chapter"><span>01 · LES QUATRE PORTES</span><h3>Questions, dilemmes, votes & photos</h3><p><b>Questions :</b> une personne répond, raconte ou partage un souvenir. <b>Dilemmes :</b> chacun choisit entre deux options et explique son raisonnement. <b>Votes :</b> le groupe désigne une personne selon la question ; les réponses publiées alimentent le classement. <b>Défis photo :</b> partagez une image liée au thème ; une photo reste facultative si vous préférez passer.</p></article>
-            <article className="guide-chapter"><span>02 · L’INTENSITÉ</span><h3>Mélange, À cœur ouvert, Spicy</h3><p><b>Mélange ✦ :</b> le paquet combine cartes classiques et cartes profondes. <b>À cœur ouvert ♡ :</b> le paquet privilégie les sujets intimes, vulnérabilités, souvenirs, relations, regrets et émotions. <b>Spicy 🔥 :</b> questions de flirt, attirance, romantisme, situations gênantes et dilemmes plus audacieux ; cela reste verbal, chacun peut passer. Le bouton change le contenu du paquet, pas le niveau de participation exigé.</p></article>
+            <article className="guide-chapter"><span>01 · LES CINQ PAQUETS</span><h3>Questions, dilemmes, votes, photos & Notre groupe</h3><p><b>Questions :</b> une personne répond, raconte ou partage un souvenir. <b>Dilemmes :</b> chacun choisit entre deux options et explique son raisonnement. <b>Votes :</b> le groupe désigne une personne selon la question ; les réponses publiées alimentent le classement. <b>Défis photo :</b> partagez une image liée au thème ; une photo reste facultative si vous préférez passer. <b>Notre groupe :</b> les questions écrites par votre salon — elles rejoignent le tirage dès qu’il y en a au moins une. Écrivez {'{prénom}'} dans une question pour viser un membre au hasard : au tirage, c’est le pseudo d’un membre du salon qui apparaît.</p></article>
+            <article className="guide-chapter"><span>02 · L’INTENSITÉ</span><h3>Mélange, À cœur ouvert, Spicy</h3><p><b>Mélange ✦ :</b> le paquet combine cartes classiques et cartes profondes. <b>À cœur ouvert ♡ :</b> uniquement des cartes profondes — sujets intimes, vulnérabilités, souvenirs, relations, regrets et émotions. <b>Spicy 🔥 :</b> uniquement des cartes intimes et audacieuses, pour adultes — désir, cœur, sensibilité, vulnérabilité et complicité ; jamais pornographique explicite, cela reste verbal, chacun peut passer. Le bouton change le contenu du paquet, pas le niveau de participation exigé. Le paquet « Notre groupe » ignore l’intensité : ses questions sont celles que vous avez écrites.</p></article>
             <article className="guide-chapter"><span>03 · LE PAQUET INTERDIT</span><h3>Huit cartes qui changent la partie</h3><p><b>Tour de table :</b> chacun partage une petite victoire. <b>Miroir :</b> le groupe choisit une personne qui l’a positivement surpris. <b>À deux voix :</b> deux volontaires défendent des avis opposés pendant 30 secondes. <b>Mission secrète :</b> photo de groupe avec une expression commune sans concertation. <b>Le lien invisible :</b> trouvez deux personnes liées par un point commun improbable. <b>Le jury :</b> élisez la meilleure anecdote. <b>Changement de rôle :</b> deux personnes devinent la réponse de l’autre. <b>Photo preuve :</b> photographiez un détail remarqué par personne.</p><p className="guide-note">Une carte spéciale remplace temporairement la carte normale. « Retour au paquet classique » rend la pioche habituelle. Piocher à nouveau remplace la carte spéciale active.</p></article>
             <article className="guide-chapter"><span>04 · LES MODES SPÉCIAUX</span><h3>Rituels, secrets & duos</h3><p><b>Rituel en quatre actes :</b> les étapes se suivent (Échauffement, Confession, Grande révélation, Souvenir). Une carte est jouable à chaque acte ; avancez avec le bouton de progression et terminez le rituel pour sortir du mode. <b>Mission secrète :</b> une mission attribuée à ton compte dans ce salon, visible uniquement par toi ; accomplis-la puis valide. <b>Rôle secret :</b> un rôle (ex. provocateur, confident, diplomate) avec une petite manière de contribuer ; tu peux le valider sans dévoiler ton rôle. <b>Les Duos du destin :</b> un tirage associe les membres et leur attribue une mission commune privée. Chaque partenaire doit valider séparément. Si le nombre est impair, la personne restante reçoit une mission solo. La manche suivante attend que tous aient terminé.</p></article>
             <article className="guide-chapter"><span>05 · LES SECRETS DU CERCLE</span><h3>Votes cachés & boîte des murmures</h3><p><b>Qui pense quoi ? :</b> une manche de vote privé. Chaque membre choisit une cible, puis prédit secrètement le résultat. Aucun vote n’est visible avant la révélation collective : il faut que tout le monde vote et prédit. La révélation donne le classement et les prédictions justes. <b>Boîte des murmures :</b> dépôt anonyme d’un compliment, d’une confession ou d’une question. Les autres font une seule supposition chacun ; l’identité est révélée lorsque les suppositions attendues sont réunies. PASSER masque seulement ce message chez toi. <b>Baromètre :</b> il lit localement les publications et catégories du salon pour décrire l’ambiance et proposer deux cartes adaptées ; il ne transmet pas le texte à un service IA externe.</p></article>
-            <article className="guide-chapter"><span>06 · LA PROGRESSION</span><h3>Le groupe débloque des souvenirs</h3><p>Chaque publication du carnet (réponse, vote ou photo) fait avancer le compteur collectif. À <b>3 moments</b>, Le premier toast invite chacun à dire ce qu’il apprécie dans le groupe. À <b>6</b>, Le pacte du cercle vous fait choisir une chose à réaliser avant la prochaine soirée. À <b>12</b>, La capsule temporelle vous invite à créer une photo et une légende à relire dans un an. Les récompenses sont des cartes jouables, pas des trophées automatiques. Le baromètre adapte ses propositions à l'ambiance et le récap résume votre session.</p></article>
-            <article className="guide-chapter"><span>07 · LE SON & LE CONFORT</span><h3>À votre volume</h3><p>Le bouton SON/MUET coupe ou réactive les sons. Le curseur de 0 à 100 règle leur niveau et le choix est mémorisé sur cet appareil. Les effets sont déclenchés par les actions (pioche, validation, ouverture, navigation, etc.) ; l’ambiance synthétique est douce et continue. Les navigateurs mobiles demandent un premier geste avant de démarrer le son. À 0, le volume est nul. Aucun son n’est nécessaire pour jouer.</p></article>
+<article className="guide-chapter"><span>06 · LA PROGRESSION</span><h3>Le groupe débloque des souvenirs</h3><p>Chaque publication du carnet (réponse, vote ou photo) fait avancer le compteur collectif. Les lieux secrets du salon s’éveillent pour tout le groupe en même temps : les votes à <b>3 moments</b>, les murmures à <b>5</b>, le musée à <b>6</b>, le grimoire à <b>8</b>, les missions et duos à <b>10</b>, les lettres à <b>12</b>. À <b>3 moments</b>, Le premier toast invite chacun à dire ce qu’il apprécie dans le groupe. À <b>6</b>, Le pacte du cercle vous fait choisir une chose à réaliser avant la prochaine soirée. À <b>12</b>, La capsule temporelle vous invite à créer une photo et une légende à relire dans un an. Les récompenses sont des cartes jouables, pas des trophées automatiques. Le baromètre adapte ses propositions à l'ambiance et le récap résume votre session.</p></article>
+            <article className="guide-chapter"><span>07 · LE SON & LE CONFORT</span><h3>À votre volume</h3><p>Le bouton SON/MUET coupe ou réactive les sons. Le curseur de 0 à 100 règle leur niveau et le choix est mémorisé sur cet appareil. Les effets sont déclenchés par les actions (pioche, validation, ouverture, navigation, etc.) ; la musique d’ambiance est une vraie mélodie en boucle, qui démarre au premier geste. Les navigateurs mobiles demandent un premier geste avant de démarrer le son. À 0, le volume est nul. Aucun son n’est nécessaire pour jouer.</p></article>
             <button className="primary-button guide-close" onClick={() => setShowGuide(false)}>J’AI COMPRIS · À NOUS DE JOUER <Sparkles size={16}/></button>
           </section>        </div>
       )}
@@ -2201,8 +2487,8 @@ const loadMorePosts = useCallback(async () => {
             <div className="eyebrow">PLUS ON EST, PLUS ON SE DÉCOUVRE</div>
             <h2>Invite ton monde.</h2>
             <p>
-              Partage ce lien. Tes amis pourront rejoindre ce salon privé après
-              connexion.
+              Partage ce lien. Tes amis rejoindront ce salon directement après
+              avoir créé leur compte ou s’être connectés.
             </p>
             <div className="share-link">
               {inviteUrl}

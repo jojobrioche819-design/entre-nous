@@ -242,6 +242,211 @@ test("photo publiée par un membre, récupérable par un autre membre", async ()
   assert.equal(lecture.data.url, photo);
 });
 
+test("progression collective : un membre silencieux voit les moments du groupe", async () => {
+  // Lot B : les déblocages sont pilotés côté client par le compteur collectif
+  // (tous les posts du salon). Ce test vérifie le prérequis côté API : un
+  // membre qui n'a rien publié voit quand même l'intégralité des moments du
+  // groupe, donc les mêmes déblocages que les autres.
+  const auteur = await register("Mona", { "CF-Connecting-IP": "203.0.113.31" });
+  const creation = await api("POST", "/api/rooms", { token: auteur.token, body: { title: "Salon collectif" } });
+  assert.equal(creation.status, 201, `création du salon : ${JSON.stringify(creation.data)}`);
+  const roomId = creation.data.room.id;
+  const inviteCode = creation.data.inviteCode;
+  const silencieux = await register("Nino", { "CF-Connecting-IP": "203.0.113.32" });
+  const adhesion = await api("POST", `/api/invites/${inviteCode}/join`, { token: silencieux.token, body: {} });
+  assert.equal(adhesion.status, 200, `adhésion au salon : ${JSON.stringify(adhesion.data)}`);
+  for (let i = 1; i <= 12; i++) {
+    const publication = await api("POST", `/api/rooms/${roomId}/posts`, {
+      token: auteur.token,
+      body: { kind: "question", prompt: `Question ${i}`, answer: `Réponse ${i}` },
+    });
+    assert.equal(publication.status, 201, `publication ${i} : ${JSON.stringify(publication.data)}`);
+  }
+  const lecture = await api("GET", `/api/rooms/${roomId}`, { token: silencieux.token });
+  assert.equal(lecture.status, 200, `lecture du salon par le membre silencieux : ${JSON.stringify(lecture.data)}`);
+  assert.equal(lecture.data.postsTotal, 12, "le compteur collectif doit compter les 12 moments du groupe");
+  assert.equal(lecture.data.posts.length, 12);
+  assert.equal(lecture.data.posts.filter((post: any) => post.userId === silencieux.userId).length, 0, "le membre silencieux n'a rien publié");
+  assert.equal(lecture.data.posts.filter((post: any) => post.userId === auteur.userId).length, 12);
+});
+
+test("photo conservée au musée : photoPath enregistré et lisible par un autre membre", async () => {
+  // Lot A2 : sans photoPath, le musée ne pouvait afficher la photo que si la
+  // publication source était encore dans la page chargée, et affichait sinon
+  // un texte de repli trompeur au lieu de l'image.
+  const auteur = await register("Omar", { "CF-Connecting-IP": "203.0.113.33" });
+  const creation = await api("POST", "/api/rooms", { token: auteur.token, body: { title: "Salon du musée" } });
+  assert.equal(creation.status, 201, `création du salon : ${JSON.stringify(creation.data)}`);
+  const roomId = creation.data.room.id;
+  const inviteCode = creation.data.inviteCode;
+  const membre = await register("Pia", { "CF-Connecting-IP": "203.0.113.34" });
+  const adhesion = await api("POST", `/api/invites/${inviteCode}/join`, { token: membre.token, body: {} });
+  assert.equal(adhesion.status, 200, `adhésion au salon : ${JSON.stringify(adhesion.data)}`);
+  const photo = "data:image/jpeg;base64,aGVsbG8td29ybGQtdGVzdA==";
+  const publication = await api("POST", `/api/rooms/${roomId}/posts`, {
+    token: auteur.token,
+    body: { kind: "photo", prompt: "Défi photo", answer: "PHOTO:local", photoData: photo },
+  });
+  assert.equal(publication.status, 201, `publication de la photo : ${JSON.stringify(publication.data)}`);
+  const postId = publication.data.post.id;
+  assert.ok(publication.data.post.answer.startsWith("PHOTO:"), "la publication doit référencer la photo partagée");
+  const conservation = await api("POST", `/api/rooms/${roomId}/museum`, { token: auteur.token, body: { postId } });
+  assert.equal(conservation.status, 201, `conservation au musée : ${JSON.stringify(conservation.data)}`);
+  assert.equal(conservation.data.memory.sourcePostId, postId);
+  assert.equal(conservation.data.memory.photoPath, publication.data.post.answer.slice(6), "le musée doit enregistrer la référence de la photo");
+  const musee = await api("GET", `/api/rooms/${roomId}/museum`, { token: membre.token });
+  assert.equal(musee.status, 200, `lecture du musée par un autre membre : ${JSON.stringify(musee.data)}`);
+  const souvenir = musee.data.memories.find((memory: any) => memory.sourcePostId === postId);
+  assert.ok(souvenir, "le souvenir doit être visible par un autre membre");
+  assert.equal(souvenir.photoPath, publication.data.post.answer.slice(6));
+  const lecturePhoto = await api("GET", `/api/rooms/${roomId}/photo-url?path=${encodeURIComponent(souvenir.photoPath)}`, { token: membre.token });
+  assert.equal(lecturePhoto.status, 200, `lecture de la photo du musée par un autre membre : ${JSON.stringify(lecturePhoto.data)}`);
+  assert.equal(lecturePhoto.data.url, photo);
+});
+
+describe("paquet « Notre groupe » (lot G)", () => {
+  // Génération dynamique : les emplacements {prénom} sont remplis à l'exécution
+  // avec les pseudos des membres du salon — jamais de noms inventés.
+  async function roomWithTwoMembers(): Promise<{ roomId: string; inviteCode: string; alice: { token: string; userId: string }; bob: { token: string; userId: string } }> {
+    const alice = await register("Alice", { "CF-Connecting-IP": "203.0.113.31" });
+    const creation = await api("POST", "/api/rooms", { token: alice.token, body: { title: "Salon Notre groupe" } });
+    assert.equal(creation.status, 201, `création du salon : ${JSON.stringify(creation.data)}`);
+    const roomId = creation.data.room.id;
+    const inviteCode = creation.data.inviteCode;
+    const bob = await register("Bob", { "CF-Connecting-IP": "203.0.113.32" });
+    const adhesion = await api("POST", `/api/invites/${inviteCode}/join`, { token: bob.token, body: {} });
+    assert.equal(adhesion.status, 200, `adhésion de Bob : ${JSON.stringify(adhesion.data)}`);
+    return { roomId, inviteCode, alice, bob };
+  }
+
+  test("ajout et liste : le modèle garde son emplacement {prénom}", async () => {
+    const { roomId, alice, bob } = await roomWithTwoMembers();
+    const created = await api("POST", `/api/rooms/${roomId}/custom-questions`, {
+      token: alice.token,
+      body: { text: "Qu’est-ce que {prénom} n’oserait jamais avouer ?" },
+    });
+    assert.equal(created.status, 201, `ajout de la question : ${JSON.stringify(created.data)}`);
+    assert.equal(typeof created.data.question.id, "string");
+    assert.equal(created.data.question.text, "Qu’est-ce que {prénom} n’oserait jamais avouer ?");
+    assert.equal(created.data.question.authorName, "Alice");
+
+    const listed = await api("GET", `/api/rooms/${roomId}/custom-questions`, { token: bob.token });
+    assert.equal(listed.status, 200, `liste des questions : ${JSON.stringify(listed.data)}`);
+    assert.equal(listed.data.questions.length, 1);
+    assert.equal(listed.data.questions[0].text, "Qu’est-ce que {prénom} n’oserait jamais avouer ?");
+  });
+
+  test("validation : texte trop court, vide ou trop long refusé", async () => {
+    const { roomId, alice } = await roomWithTwoMembers();
+    for (const text of ["ab", "", "   ", "x".repeat(241)]) {
+      const { status, data } = await api("POST", `/api/rooms/${roomId}/custom-questions`, { token: alice.token, body: { text } });
+      assert.equal(status, 400, `texte invalide ${JSON.stringify(text.slice(0, 10))} : ${JSON.stringify(data)}`);
+      assert.equal(data.error, "custom_question_invalid");
+    }
+  });
+
+  test("permissions : membre seulement, suppression auteur ou propriétaire", async () => {
+    const { roomId, alice, bob } = await roomWithTwoMembers();
+    const carol = await register("Carol", { "CF-Connecting-IP": "203.0.113.33" });
+    const sansAuth = await api("GET", `/api/rooms/${roomId}/custom-questions`);
+    assert.equal(sansAuth.status, 401);
+    assert.equal(sansAuth.data.error, "authentication_required");
+    const nonMembre = await api("GET", `/api/rooms/${roomId}/custom-questions`, { token: carol.token });
+    assert.equal(nonMembre.status, 403);
+    assert.equal(nonMembre.data.error, "room_access_denied");
+    const ajoutNonMembre = await api("POST", `/api/rooms/${roomId}/custom-questions`, { token: carol.token, body: { text: "Une question d’une non-membre ?" } });
+    assert.equal(ajoutNonMembre.status, 403);
+
+    const questionAlice = await api("POST", `/api/rooms/${roomId}/custom-questions`, { token: alice.token, body: { text: "Question d’Alice pour le groupe ?" } });
+    assert.equal(questionAlice.status, 201);
+    const questionBob = await api("POST", `/api/rooms/${roomId}/custom-questions`, { token: bob.token, body: { text: "Question de Bob pour le groupe ?" } });
+    assert.equal(questionBob.status, 201);
+
+    const suppressionRefusee = await api("DELETE", `/api/rooms/${roomId}/custom-questions/${questionAlice.data.question.id}`, { token: bob.token });
+    assert.equal(suppressionRefusee.status, 403);
+    assert.equal(suppressionRefusee.data.error, "custom_question_delete_denied");
+    const suppressionInconnue = await api("DELETE", `/api/rooms/${roomId}/custom-questions/question-inconnue`, { token: alice.token });
+    assert.equal(suppressionInconnue.status, 404);
+    assert.equal(suppressionInconnue.data.error, "custom_question_not_found");
+    // Le propriétaire peut supprimer la question d'un autre membre (modération).
+    const suppressionProprietaire = await api("DELETE", `/api/rooms/${roomId}/custom-questions/${questionBob.data.question.id}`, { token: alice.token });
+    assert.equal(suppressionProprietaire.status, 200);
+    assert.equal(suppressionProprietaire.data.ok, true);
+    // L'auteur peut supprimer sa propre question.
+    const suppressionAuteur = await api("DELETE", `/api/rooms/${roomId}/custom-questions/${questionAlice.data.question.id}`, { token: alice.token });
+    assert.equal(suppressionAuteur.status, 200);
+    const listed = await api("GET", `/api/rooms/${roomId}/custom-questions`, { token: alice.token });
+    assert.equal(listed.data.questions.length, 0);
+  });
+
+  test("génération dynamique à 2 comptes : les pseudos injectés sont ceux du salon", async () => {
+    const { buildCustomDeck, resolveCustomPrompt, GENERIC_MEMBER } = await import("./custom-questions.ts");
+    const { roomId, alice, bob } = await roomWithTwoMembers();
+    const template = "Qu’est-ce que {prénom} n’oserait jamais avouer ?";
+    const added = await api("POST", `/api/rooms/${roomId}/custom-questions`, { token: alice.token, body: { text: template } });
+    assert.equal(added.status, 201);
+    const listed = await api("GET", `/api/rooms/${roomId}/custom-questions`, { token: bob.token });
+    const stored = listed.data.questions[0];
+    assert.equal(stored.text, template, "le modèle stocké garde son emplacement");
+    const members = [
+      { userId: alice.userId, name: "Alice" },
+      { userId: bob.userId, name: "Bob" },
+    ];
+    // Vue par Alice : elle ne se vise pas elle-même, c'est le pseudo de Bob qui apparaît.
+    const vueParAlice = resolveCustomPrompt(stored.text, members, `${roomId}:${stored.id}:0`, alice.userId);
+    assert.equal(vueParAlice, "Qu’est-ce que Bob n’oserait jamais avouer ?");
+    assert.ok(!vueParAlice.includes("{prénom}"), "aucun emplacement ne doit rester");
+    // Vue par Bob : c'est le pseudo d'Alice qui apparaît.
+    const vueParBob = resolveCustomPrompt(stored.text, members, `${roomId}:${stored.id}:0`, bob.userId);
+    assert.equal(vueParBob, "Qu’est-ce que Alice n’oserait jamais avouer ?");
+    // Aucun nom inventé : seules les pseudos des membres du salon apparaissent.
+    for (const resolved of [vueParAlice, vueParBob]) {
+      assert.ok(!/Jonathan|Kirito|Toki|Sarah|Marc|Julie/.test(resolved), `nom inventé dans « ${resolved} »`);
+    }
+    // Deux emplacements → deux membres distincts.
+    const deux = resolveCustomPrompt("Que diraient {prénom} et {prénom} l’un de l’autre ?", members, `${roomId}:deux`, alice.userId);
+    assert.ok(deux.includes("Bob") && !deux.includes("Alice"), `deux emplacements, un seul autre membre : « ${deux} »`);
+    // Salon à un seul membre : repli générique, sans casser le tirage.
+    const seul = resolveCustomPrompt(template, [{ userId: alice.userId, name: "Alice" }], `${roomId}:seul`, alice.userId);
+    assert.equal(seul, `Qu’est-ce que ${GENERIC_MEMBER} n’oserait jamais avouer ?`);
+    const vide = resolveCustomPrompt(template, [], `${roomId}:vide`);
+    assert.ok(vide.includes(GENERIC_MEMBER));
+    // Question sans emplacement : renvoyée telle quelle.
+    assert.equal(resolveCustomPrompt("Une question pour tout le monde ?", members, "cle"), "Une question pour tout le monde ?");
+    // Le paquet complet : aucun emplacement ne survit au tirage.
+    const templates = Array.from({ length: 8 }, (_, i) => ({ id: `q${i}`, text: `Question ${i} pour {prénom} ?` }));
+    const deck = buildCustomDeck(templates, members, roomId);
+    assert.equal(deck.length, 8);
+    for (const card of deck) {
+      assert.ok(!card.includes("{prénom}") && !card.includes("[Prénom]"), `emplacement restant dans « ${card} »`);
+      assert.ok(card.includes("Alice") || card.includes("Bob"), `pseudo du salon attendu dans « ${card} »`);
+    }
+  });
+
+  test("tirage équilibré : pas toujours le même membre, pas toujours le propriétaire", async () => {
+    const { pickMembers } = await import("./custom-questions.ts");
+    const members = ["Alice", "Bob", "Carol", "Dave"];
+    const counts = new Map<string, number>();
+    for (let i = 0; i < 200; i += 1) {
+      const [picked] = pickMembers(members, 1, `salon-test:question-${i}`);
+      counts.set(picked, (counts.get(picked) || 0) + 1);
+    }
+    // Chaque membre doit être tiré régulièrement : entre 15 % et 40 % des
+    // 200 tirages (tirage uniforme attendu : 25 % chacun). Le propriétaire
+    // (premier membre, Alice) n'a aucun avantage sur les autres.
+    for (const member of members) {
+      const count = counts.get(member) || 0;
+      assert.ok(count >= 30 && count <= 80, `${member} tiré ${count} fois sur 200 — tirage déséquilibré : ${JSON.stringify([...counts])}`);
+    }
+    // Tirage de 2 membres : toujours distincts.
+    for (let i = 0; i < 20; i += 1) {
+      const picked = pickMembers(members, 2, `salon-test:paire-${i}`);
+      assert.equal(picked.length, 2);
+      assert.notEqual(picked[0], picked[1], `membres distincts attendus, obtenus : ${picked.join(", ")}`);
+    }
+  });
+});
+
 describe("vérification d'e-mail et mot de passe oublié", () => {
   // Sans clé Resend configurée, l'envoi est simulé en mémoire : les e-mails
   // partent dans la boîte d'envoi de lib/mail.ts, sans appel réseau.
@@ -364,5 +569,109 @@ describe("vérification d'e-mail et mot de passe oublié", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+describe("lien d'invitation direct ?invite=CODE (lot D1)", () => {
+  // Le client s'appuie sur deux routes existantes, sans nouveau système de
+  // codes : l'aperçu public GET /api/invites/:code (nom du salon, sans
+  // authentification) et l'adhésion POST /api/invites/:code/join. Ces tests
+  // verrouillent le contrat dont dépend le parcours « ouvrir le lien →
+  // s'inscrire → arriver dans le salon sans ressaisir le code ».
+
+  test("aperçu public d'une invitation valide : titre du salon, sans authentification", async () => {
+    const { token } = await register("Nina", { "CF-Connecting-IP": "203.0.113.31" });
+    const creation = await api("POST", "/api/rooms", { token, body: { title: "Salon de l'invitation" } });
+    assert.equal(creation.status, 201, `création du salon : ${JSON.stringify(creation.data)}`);
+    const inviteCode = creation.data.inviteCode as string;
+
+    const preview = await api("GET", `/api/invites/${inviteCode}`);
+    assert.equal(preview.status, 200, `aperçu de l'invitation : ${JSON.stringify(preview.data)}`);
+    assert.equal(preview.data.status, "open");
+    assert.equal(preview.data.room.title, "Salon de l'invitation");
+    assert.equal(preview.data.room.id, creation.data.room.id);
+  });
+
+  test("code inconnu : 404 invite_not_found, à l'aperçu comme à l'adhésion", async () => {
+    const preview = await api("GET", "/api/invites/CODEINCONNU1234");
+    assert.equal(preview.status, 404, `aperçu d'un code inconnu : ${JSON.stringify(preview.data)}`);
+    assert.equal(preview.data.error, "invite_not_found");
+
+    const { token } = await register("Omar", { "CF-Connecting-IP": "203.0.113.32" });
+    const adhesion = await api("POST", "/api/invites/CODEINCONNU1234/join", { token, body: {} });
+    assert.equal(adhesion.status, 404, `adhésion avec un code inconnu : ${JSON.stringify(adhesion.data)}`);
+    assert.equal(adhesion.data.error, "invite_not_found");
+  });
+
+  test("invitation expirée : 404 invite_not_found, à l'aperçu comme à l'adhésion", async () => {
+    const { token } = await register("Paul", { "CF-Connecting-IP": "203.0.113.33" });
+    const creation = await api("POST", "/api/rooms", { token, body: { title: "Salon expiré" } });
+    assert.equal(creation.status, 201, `création du salon : ${JSON.stringify(creation.data)}`);
+    const inviteCode = creation.data.inviteCode as string;
+    // Expiration dans le passé (1 ms après l'époque : valeur passée mais
+    // non nulle — la route traite un expires_at nul comme « sans expiration »).
+    await env.DB.prepare("UPDATE invites SET expires_at = ? WHERE code = ?").bind(1, inviteCode).run();
+
+    const preview = await api("GET", `/api/invites/${inviteCode}`);
+    assert.equal(preview.status, 404, `aperçu d'une invitation expirée : ${JSON.stringify(preview.data)}`);
+    assert.equal(preview.data.error, "invite_not_found");
+
+    const membre = await register("Quinn", { "CF-Connecting-IP": "203.0.113.34" });
+    const adhesion = await api("POST", `/api/invites/${inviteCode}/join`, { token: membre.token, body: {} });
+    assert.equal(adhesion.status, 404, `adhésion avec une invitation expirée : ${JSON.stringify(adhesion.data)}`);
+    assert.equal(adhesion.data.error, "invite_not_found");
+  });
+
+  test("parcours complet : inscription puis adhésion avec le code du lien, sans le ressaisir", async () => {
+    const proprietaire = await register("Rosa", { "CF-Connecting-IP": "203.0.113.35" });
+    const creation = await api("POST", "/api/rooms", { token: proprietaire.token, body: { title: "Salon des nouveaux" } });
+    assert.equal(creation.status, 201, `création du salon : ${JSON.stringify(creation.data)}`);
+    const roomId = creation.data.room.id as string;
+    const inviteCode = creation.data.inviteCode as string;
+
+    // Le nouvel arrivant ouvre ?invite=CODE : l'aperçu lui montre le salon.
+    const preview = await api("GET", `/api/invites/${inviteCode}`);
+    assert.equal(preview.status, 200);
+    assert.equal(preview.data.room.title, "Salon des nouveaux");
+
+    // Il s'inscrit (la vérification d'e-mail reste non bloquante), puis le
+    // client rejoint avec le code gardé depuis l'URL — sans le ressaisir.
+    const nouvelArrivant = await register("Sam", { "CF-Connecting-IP": "203.0.113.36" });
+    const adhesion = await api("POST", `/api/invites/${inviteCode}/join`, { token: nouvelArrivant.token, body: {} });
+    assert.equal(adhesion.status, 200, `adhésion via le lien : ${JSON.stringify(adhesion.data)}`);
+    assert.equal(adhesion.data.roomId, roomId);
+
+    const lecture = await api("GET", `/api/rooms/${roomId}`, { token: nouvelArrivant.token });
+    assert.equal(lecture.status, 200, `lecture du salon après adhésion : ${JSON.stringify(lecture.data)}`);
+    assert.equal(lecture.data.members.length, 2);
+    assert.ok(lecture.data.members.some((membre: any) => membre.userId === nouvelArrivant.userId), "le nouvel arrivant doit être membre du salon");
+  });
+
+  test("déjà membre : rejoindre à nouveau réussit, sans doublon", async () => {
+    const proprietaire = await register("Tara", { "CF-Connecting-IP": "203.0.113.37" });
+    const creation = await api("POST", "/api/rooms", { token: proprietaire.token, body: { title: "Salon des retours" } });
+    assert.equal(creation.status, 201, `création du salon : ${JSON.stringify(creation.data)}`);
+    const roomId = creation.data.room.id as string;
+    const inviteCode = creation.data.inviteCode as string;
+    const membre = await register("Ugo", { "CF-Connecting-IP": "203.0.113.38" });
+
+    const premiere = await api("POST", `/api/invites/${inviteCode}/join`, { token: membre.token, body: {} });
+    assert.equal(premiere.status, 200);
+    const seconde = await api("POST", `/api/invites/${inviteCode}/join`, { token: membre.token, body: {} });
+    assert.equal(seconde.status, 200, `deuxième adhésion : ${JSON.stringify(seconde.data)}`);
+    assert.equal(seconde.data.roomId, roomId);
+
+    const lecture = await api("GET", `/api/rooms/${roomId}`, { token: proprietaire.token });
+    assert.equal(lecture.status, 200);
+    assert.equal(lecture.data.members.length, 2, "le membre ne doit apparaître qu'une fois");
+  });
+
+  test("adhésion sans authentification refusée", async () => {
+    const { token } = await register("Vera", { "CF-Connecting-IP": "203.0.113.39" });
+    const creation = await api("POST", "/api/rooms", { token, body: { title: "Salon fermé" } });
+    assert.equal(creation.status, 201, `création du salon : ${JSON.stringify(creation.data)}`);
+    const adhesion = await api("POST", `/api/invites/${creation.data.inviteCode}/join`, { body: {} });
+    assert.equal(adhesion.status, 401, `adhésion sans jeton : ${JSON.stringify(adhesion.data)}`);
+    assert.equal(adhesion.data.error, "authentication_required");
   });
 });

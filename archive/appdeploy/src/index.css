@@ -531,6 +531,14 @@ textarea:focus {
   color: var(--muted);
   font-size: 11px;
 }
+/* Lot D1 : bannière d'invitation sur l'écran d'authentification — même
+   largeur que le formulaire, pour rester lisible sur le fond sombre. */
+.auth-invite {
+  width: 100%;
+  max-width: 380px;
+  margin: 0 auto 4px;
+  text-align: left;
+}
 .compact {
   width: auto;
   min-height: 40px;
@@ -1478,6 +1486,8 @@ body { background:#171313!important; background-image:radial-gradient(ellipse at
 .room-mode-dilemma {background:linear-gradient(145deg,#7450a2,#33214d);color:#f8e1d2;border-color:#b38d86;transform:rotate(2deg) translateY(5px);}
 .room-mode-photo {background:linear-gradient(145deg,#403044,#211c28);color:#f5dfd1;border-color:#b38d86;transform:rotate(1deg);}
 .room-mode-vote {background:linear-gradient(145deg,#e8d1b6,#b38d70);color:#211714;transform:rotate(-1.5deg) translateY(4px);border-color:#eed3b5;}
+.room-mode-custom {background:linear-gradient(145deg,#3f7d6b,#1d4034);color:#e8f5ec;transform:rotate(1.5deg) translateY(3px);border-color:#9fd4bd;}
+.room-mode-custom {border-radius:12px 4px 14px 4px!important;}
 .room-mode-tile.mode-selected {outline:2px solid #f3a33c;outline-offset:3px;filter:brightness(1.12);}
 .room-mode-tile .tile-art {color:#f3c4aa;text-shadow:2px 3px 0 #170d14,0 0 15px #fff4;}  .room-mode-vote .tile-art {color:#d38b31;}
 .secret-unlock {margin:20px 0;padding:22px 18px;border:1px solid #d6a45c;border-radius:4px 14px 5px 10px;background:radial-gradient(circle at 85% 0,#8c5a3530,transparent 45%),linear-gradient(145deg,#34231d,#1c1715);box-shadow:0 8px 0 #090807;color:#f4dfc7;transform:rotate(-.4deg);animation:journey-open .4s ease both;}
@@ -1538,6 +1548,25 @@ body { background:#171313!important; background-image:radial-gradient(ellipse at
 @media(max-width:430px){.sound-toggle span,.home-sound-toggle span{font-size:8px}.unlock-event{grid-template-columns:32px minmax(0,1fr) auto;gap:7px;padding:9px 6px}.unlock-event button{padding:8px 7px;font-size:7px}.home-sound-toggle{left:50%;top:0}}
 
 .special-card-tag button {color:#f4dfc7;text-decoration:underline;font-size:8px;}
+
+/* Paquet « Notre groupe » (lot G) : gestion des questions personnalisées du salon */
+.custom-pack-note {margin:10px 0 17px;padding:11px 13px;border:1px dashed #9fd4bd;border-radius:4px 12px 4px 10px;background:#1d4034;color:#cdeeda;font-size:9px;font-weight:800;letter-spacing:.08em;line-height:1.6;}
+.custom-pack {margin:22px 0 4px;padding:20px 16px;border:1px solid #6fae93;border-radius:6px 18px 6px 14px;background:linear-gradient(145deg,#22382e,#1a2620);box-shadow:0 8px 0 #090807;color:#e8f5ec;transform:rotate(.3deg);}
+.custom-pack-head h3 {font:italic 24px 'Playfair Display',serif;margin:8px 0 8px;color:#e8f5ec;}
+.custom-pack-head p {font-size:11px;line-height:1.6;color:#b8d8c6;}
+.custom-pack-head p code {padding:1px 5px;border:1px solid #6fae93;border-radius:4px;background:#14231c;color:#d8ff65;font-size:11px;}
+.custom-pack-form {display:flex;gap:8px;margin-top:14px;}
+.custom-pack-form input {flex:1;min-width:0;padding:12px;border:1px solid #6fae93;border-radius:4px;background:#14231c;color:#eef7f0;font-size:13px;}
+.custom-pack-form input::placeholder {color:#7ba48d;}
+.custom-pack-form button {flex-shrink:0;padding:12px 14px;border:1px solid #d8ff65;border-radius:3px 10px 3px 8px;background:#d8ff65;color:#1d2b1f;font-size:9px;font-weight:900;letter-spacing:.1em;}
+.custom-pack-form button:disabled {opacity:.45;}
+.custom-pack-empty {margin-top:13px;font-size:11px;line-height:1.55;color:#9dc4ab;}
+.custom-pack-list {list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px;}
+.custom-pack-list li {display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:11px 12px;border:1px dashed #6fae93;border-radius:4px;background:#1a2b22;}
+.custom-pack-list li>div {display:flex;flex-direction:column;gap:4px;min-width:0;}
+.custom-pack-list li span {font-size:12px;line-height:1.5;color:#eef7f0;}
+.custom-pack-list li small {font-size:9px;color:#8fb89e;}
+.custom-pack-list li>button {flex-shrink:0;width:26px;height:26px;border:1px solid #a17b62;border-radius:50%;background:transparent;color:#e8c9a8;font-size:16px;line-height:1;}
 .progress-milestones {display:flex;gap:7px;flex-wrap:wrap;margin-top:14px;}
 .progress-milestones span {padding:7px 9px;border:1px solid #555d52;border-radius:3px;color:#8f998b;font-size:8px;font-weight:900;letter-spacing:.06em;transition:all .3s;}
 .progress-milestones span.unlocked {border-color:#d8ff65;background:#d8ff6518;color:#d8ff65;box-shadow:0 0 15px #d8ff6510;}
@@ -3977,3 +4006,234 @@ body {
 .room-screen .empty-feed h3{color:#2e2620!important;}
 
 
+
+
+/* ==========================================================================
+   LOT DA — « Archipel flottant » (8 déc. 2026)
+   Direction artistique unique : une seule nuit étoilée, un seul archipel.
+   - Chaque salon = une île flottante qui flotte vraiment (bobbing doux,
+     phase/vitesse propres à chaque île) au-dessus de son ombre portée.
+   - Profondeur : îles lointaines floues en arrière-plan + parallaxe souris.
+   - Lueur : halo doré, lune, étoiles, lumières des îles.
+   - Règle d'or : AUCUNE île au premier plan ne reste muette au clic.
+     Les îles d'arrière-plan sont floues, petites et non interactives
+     (aria-hidden + pointer-events:none) — visiblement du décor.
+   - Les polices Playfair Display / DM Sans sont chargées dans index.html
+     (Google Fonts, gratuit, display=swap) : avant ce lot, le CSS les
+     référençait sans jamais les charger (fallback système).
+   - Contraste : textes clairs (#fff0d9 / #d5e9dc) sur fonds nuit sombres,
+     jamais de texte pâle sur fond clair.
+   - Mobile d'abord (390 px) : animations en transform uniquement
+     (compositor), amplitude réduite, prefers-reduced-motion respecté.
+   ========================================================================== */
+:root {
+  --en-night: #0e1626;
+  --en-deep: #172b3b;
+  --en-sea: #12394a;
+  --en-sea-light: #28606a;
+  --en-gold: #e8c994;
+  --en-gold-soft: #f1d59e;
+  --en-light: #ffe5a1;
+  --en-foam: #d5e9dc;
+  --en-moss: #8dc49b;
+  --en-rose: #d9a5b7;
+  --en-lavender: #b7a5ff;
+  --en-signal: #d8ff65;
+  --en-ink-on-gold: #20313a;
+  --en-font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --en-font-ui: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --en-bob-amp: 7px;
+}
+@media (max-width: 620px) {
+  :root { --en-bob-amp: 4px; }
+}
+
+@keyframes en-bob {
+  0%, 100% { transform: translateY(calc(var(--en-bob-amp) * .55)) rotate(-.5deg); }
+  50% { transform: translateY(calc(var(--en-bob-amp) * -.85)) rotate(.5deg); }
+}
+@keyframes en-shadow-bob {
+  0%, 100% { transform: scaleX(1.06) scaleY(1); opacity: .55; }
+  50% { transform: scaleX(.86) scaleY(.8); opacity: .3; }
+}
+@keyframes en-far-drift {
+  from { transform: translateY(0); }
+  to { transform: translateY(-10px); }
+}
+
+/* --- Petite île réutilisable (accueil + îles lointaines) : mêmes couleurs
+       que les îles des salons, en version compacte. --- */
+.mini-island .island-shadow { fill: #071b2c99; }
+.mini-island .island-rock { fill: #5e5c68; stroke: #b6c2a5; stroke-width: 2; }
+.mini-island .island-grass { fill: #628a68; stroke: #a4c58b; stroke-width: 2; }
+.mini-island .island-peaks { fill: none; stroke: #e0d7c3; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
+.mini-island .island-house { fill: #473b5a; stroke: #e2c58f; stroke-width: 1.5; }
+.mini-island .island-windows { fill: #ffe2a1; }
+.mini-island .island-trees { fill: #234e45; stroke: #a2c48b; stroke-width: 1.5; }
+.mini-island .island-lights { fill: #ffe5a1; filter: drop-shadow(0 0 4px #ffe5a1); }
+.mini-island.mini-rose .island-grass { fill: #916b83; stroke: #e6b8c9; }
+.mini-island.mini-rose .island-trees { fill: #59445d; stroke: #edc5ce; }
+.mini-island.mini-rose .island-lights { fill: #ffd4e5; }
+.mini-island.mini-moon .island-grass { fill: #647c91; stroke: #c2d8e5; }
+.mini-island.mini-moon .island-trees { fill: #30495e; stroke: #a8c6d7; }
+.mini-island.mini-moon .island-lights { fill: #c5eaff; }
+.mini-island.mini-amber .island-grass { fill: #a17d4f; stroke: #f0d09a; }
+.mini-island.mini-amber .island-trees { fill: #536344; stroke: #d5c18c; }
+.mini-island.mini-lagoon .island-grass { fill: #4d8881; stroke: #b1e1c9; }
+.mini-island.mini-lagoon .island-trees { fill: #285b55; stroke: #9dd5bd; }
+
+/* --- Archipel : les îles flottent --- */
+/* L'entrée (island-rise) ne fige plus la position : en « backwards », les
+   décalages verticaux nth-child reviennent après l'arrivée. */
+.atlas-island { animation-fill-mode: backwards; }
+.atlas-island .island-float {
+  display: block;
+  width: 100%;
+  animation: en-bob var(--island-bob-duration, 6.5s) ease-in-out var(--island-bob-delay, 0s) infinite;
+}
+.atlas-island .island-float .island-landform { display: block; margin: 0 auto; }
+.atlas-island .island-float .island-shadow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: en-shadow-bob var(--island-bob-duration, 6.5s) ease-in-out var(--island-bob-delay, 0s) infinite;
+}
+
+/* --- Archipel : profondeur — îles lointaines (décor, non cliquables) --- */
+.archipelago-map { --px: 0; --py: 0; }
+.atlas-island-field { position: relative; z-index: 1; transform: translate(calc(var(--px) * -4px), calc(var(--py) * -3px)); transition: transform .35s ease-out; }
+.atlas-watermark { z-index: 2; }
+/* Le titre de la carte était mangé par le coin arrondi (rayon 46 %) sur
+   bureau : à 17 px du haut, le coin masque ~80 px à gauche. On le descend
+   et on le rentre pour qu'il soit lisible. Mobile inchangé (rayon 34 px). */
+@media (min-width: 621px) {
+  .atlas-watermark { top: 30px; left: 40px; }
+}
+.atlas-legend { position: relative; z-index: 1; }
+.atlas-far-islands {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  transform: translate(calc(var(--px) * 9px), calc(var(--py) * 6px));
+  transition: transform .5s ease-out;
+}
+.atlas-far-island {
+  position: absolute; display: block;
+  opacity: .5; filter: blur(1.6px) saturate(.85);
+  animation: en-far-drift 16s ease-in-out infinite alternate;
+}
+.atlas-far-island .mini-island { display: block; width: 100%; height: auto; }
+.atlas-far-island:nth-child(1) { top: 2%; left: 5%; width: 100px; }
+.atlas-far-island:nth-child(2) { top: 30%; right: 1%; width: 132px; animation-duration: 20s; animation-delay: -7s; }
+.atlas-far-island:nth-child(3) { top: 62%; left: 2%; width: 88px; opacity: .35; animation-duration: 15s; animation-delay: -4s; }
+@media (max-width: 620px) {
+  .atlas-far-island:nth-child(1) { width: 70px; opacity: .38; }
+  .atlas-far-island:nth-child(2) { width: 92px; opacity: .34; }
+  .atlas-far-island:nth-child(3) { width: 62px; opacity: .28; }
+}
+
+/* --- Accueil connecté : les deux îles « Créer / Rejoindre » flottent aussi --- */
+.home-screen.club-secret .island-art { animation: en-bob 7s ease-in-out -1.2s infinite; }
+.home-screen.club-secret .join-island-art { animation-duration: 8.6s; animation-delay: -3.4s; }
+
+/* --- Accueil non connecté : même ciel, même archipel --- */
+.auth-screen { position: relative; isolation: isolate; }
+.auth-screen::before {
+  content: '';
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image:
+    radial-gradient(#f3dfb5 1px, transparent 1.6px),
+    radial-gradient(#a9d6cf 1px, transparent 1.6px),
+    radial-gradient(#ffffff 1px, transparent 1.4px);
+  background-size: 90px 90px, 140px 140px, 210px 210px;
+  background-position: 0 0, 40px 60px, 90px 30px;
+  opacity: .5;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 60%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 60%, transparent 100%);
+}
+.auth-screen .auth-art {
+  height: auto;
+  min-height: 320px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 78% 10%, #f6dca833 0, transparent 42%),
+    radial-gradient(ellipse at 50% 112%, #28606a66 0, transparent 55%),
+    linear-gradient(180deg, #0d1a2c 0%, #132c40 55%, #0e1d2e 100%);
+  border: 1px solid #f1d59e33;
+  box-shadow: inset 0 0 60px #7fb8c933, 0 18px 40px #02091488;
+}
+/* La lune : l'ancien cercle d'orbite devient un astre lumineux, centré en haut
+   de la scène (entre les deux îles, derrière elles). */
+.auth-screen .auth-art::before {
+  content: '';
+  position: absolute; top: 14px; left: 50%; right: auto; z-index: 1;
+  width: 54px; height: 54px;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 35%, #fff8e2, #f1d59e 55%, #d9b47c);
+  box-shadow: 0 0 24px #f1d59e88, 0 0 60px #f1d59e44;
+  transform: translateX(-50%);
+}
+.auth-screen .auth-art::after { content: none; display: none; }
+.auth-screen .auth-art .auth-islands {
+  position: relative; z-index: 2;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+  padding: 36px 14px 4px;
+}
+.auth-screen .auth-art .auth-island {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 6px 4px 10px;
+  border: 0; border-radius: 14px; background: transparent;
+  color: #fff0d9; cursor: pointer;
+  animation: en-bob 6.2s ease-in-out infinite;
+}
+.auth-screen .auth-art .auth-island:nth-child(2) { animation-duration: 7.4s; animation-delay: -2.6s; }
+.auth-screen .auth-art .auth-island .mini-island {
+  display: block; width: min(100%, 168px); height: auto;
+  filter: drop-shadow(0 14px 10px #02091499);
+  transition: transform .3s ease, filter .3s ease;
+}
+.auth-screen .auth-art .auth-island:hover .mini-island,
+.auth-screen .auth-art .auth-island:focus-visible .mini-island {
+  transform: translateY(-4px) scale(1.045);
+  filter: drop-shadow(0 18px 16px #020914aa) drop-shadow(0 0 16px #f1d59e66);
+}
+.auth-screen .auth-art .auth-island:focus-visible { outline: 2px solid #f1d59e; outline-offset: 6px; }
+.auth-screen .auth-art .auth-island strong {
+  font-family: var(--en-font-display); font-weight: 700;
+  font-size: clamp(15px, 4vw, 18px); line-height: 1.2; text-align: center;
+  color: #fff0d9; text-shadow: 0 2px 10px #020914;
+}
+.auth-screen .auth-art .auth-island small {
+  font-size: 11px; font-weight: 700; letter-spacing: .04em; text-align: center;
+  color: #d5e9dc; text-shadow: 0 1px 6px #020914;
+}
+.auth-screen .auth-art .auth-far-island {
+  position: absolute; z-index: 1; display: block;
+  width: 74px; opacity: .4; filter: blur(1.4px) saturate(.85);
+  pointer-events: none;
+  animation: en-far-drift 15s ease-in-out infinite alternate;
+}
+.auth-screen .auth-art .auth-far-island .mini-island { display: block; width: 100%; height: auto; }
+.auth-screen .auth-art .auth-far-one { top: 10px; left: 10px; }
+.auth-screen .auth-art .auth-far-two { bottom: 54px; right: 6px; width: 60px; animation-delay: -5s; }
+.auth-screen .auth-art .art-caption {
+  position: relative; z-index: 2;
+  display: block; padding: 10px 16px 20px;
+  text-align: center;
+}
+@media (min-width: 700px) {
+  .auth-screen .auth-art { min-height: 360px; }
+  .auth-screen .auth-art .auth-island .mini-island { width: min(100%, 220px); }
+}
+
+/* --- Cohérence : lueur dorée sur les actions principales --- */
+.primary-button { box-shadow: 0 8px 30px #d8ff651c, 0 0 24px #f1d59e14; }
+
+/* --- Mouvement réduit : tout s'arrête, tout reste lisible --- */
+@media (prefers-reduced-motion: reduce) {
+  .atlas-island .island-float,
+  .atlas-island .island-float .island-shadow,
+  .atlas-far-island,
+  .auth-screen .auth-art .auth-island,
+  .auth-screen .auth-art .auth-far-island,
+  .home-screen.club-secret .island-art { animation: none !important; }
+  .atlas-island-field, .atlas-far-islands { transform: none !important; transition: none !important; }
+}
